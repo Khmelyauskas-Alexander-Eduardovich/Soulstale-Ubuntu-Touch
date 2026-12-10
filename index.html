@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Soulstale - Battle Simulator</title>
+  <style>
+    @font-face {
+      font-family: "DTM-Mono";
+      src: url("assets/fonts/DTM-Mono.otf") format("opentype");
+    }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+    }
+
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas {
+      width: min(100vw, calc(100vh * 4 / 3));
+      aspect-ratio: 4 / 3;
+      image-rendering: pixelated;
+      background: #000;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="640" height="480" tabindex="0"></canvas>
+
+  <script src="src/config.js"></script>
+  <script src="src/assets.js"></script>
+  <script src="src/input.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/textbox.js"></script>
+  <script src="src/soul.js"></script>
+  <script src="src/pellet.js"></script>
+  <script src="src/enemies/flowey.js"></script>
+  <script src="src/battle.js"></script>
+  <script src="src/menu.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>

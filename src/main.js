@@ -18,6 +18,9 @@
     try {
       await document.fonts.load(`${SS.CFG.FONT_SIZE}px "DTM-Mono"`);
     } catch (e) { /* fall back to the system monospace font */ }
+    try {
+      await document.fonts.load('22px "PCS-Font"');
+    } catch (e) { /* optional font: Sans falls back to a Comic Sans style font */ }
 
     await SS.Assets.load();
     await SS.Assets.loadOptional('logo', 'assets/Soulstale.svg');
@@ -27,12 +30,13 @@
     let scene;
 
     function showMenu() {
+      SS.Audio.stopMusic();
       scene = new SS.Menu({ onPlay: startBattle });
       SS.scene = scene; // handy for debugging in the console
     }
 
-    function startBattle(enemyDef) {
-      scene = new SS.Battle(enemyDef, ctx, { onExit: showMenu });
+    function startBattle(encounter) {
+      scene = new SS.Battle(encounter, ctx, { onExit: showMenu });
       SS.battle = scene;
       SS.scene = scene;
     }

@@ -19,8 +19,8 @@
 
     PLAYER: {
       name: 'FRISK',
-      lv: 1,
-      maxHp: 20,
+      lv: 20,
+      maxHp: 99,
       atk: 10,
       items: [
         { name: 'Monster Candy', heal: 10 },
@@ -30,6 +30,10 @@
 
     SOUL: { speed: 120, size: 16, hitRadius: 4 },
     INVINCIBLE_TIME: 1.0,
+
+    // Karmic Retribution: poison damage that keeps draining HP (down to 1) after a hit.
+    KR_TICK: 0.07, // seconds per HP drained
+    HP_BAR_SCALE: 2, // pixels of HP bar per point of max HP
 
     BOX_BORDER: 5,
     BOX_LERP: 14,

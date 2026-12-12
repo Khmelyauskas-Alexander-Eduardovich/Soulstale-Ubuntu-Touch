@@ -39,9 +39,9 @@
           { label: 'Customs', go: 'customs' },
         ],
         // Everything made by us.
-        officials: () => Object.values(SS.Enemies).map((def) => ({
-          label: def.label,
-          run: () => this.onPlay(def),
+        officials: () => Object.values(SS.Encounters).map((encounter) => ({
+          label: encounter.label,
+          run: () => this.onPlay(encounter),
         })),
         // Mods made by other people live in the game's `mods/` folder (nothing there yet).
         customs: () => [{ label: 'TBA', disabled: true }],

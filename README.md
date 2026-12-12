@@ -1,6 +1,8 @@
 # Soulstale - Battle Simulator
 
-First prototype: Flowey fight with friendliness pellets.
+Undertale AU battle simulator. Fights: Flowey (friendliness pellets) and Sans (bones, Gaster Blasters, blue soul, KR).
+
+Sans' speech bubbles use `assets/fonts/PCS-Font.ttf` when he is relaxed (falls back to a Comic Sans style font if the file is missing) and DTM-Mono when he is serious.
 
 ## Run
 Open `index.html` in a browser, or serve the folder:

@@ -21,6 +21,12 @@
     for (let i = 0; i <= 9; i++) files.push(`damage/${i}`);
     for (let i = 0; i <= 5; i++) files.push(`strike/${i}`);
     for (let i = 0; i <= 8; i++) files.push(`rise/${i}`);
+    for (let i = 0; i <= 6; i++) files.push(`sans/face_${i}`);
+    for (let i = 0; i <= 5; i++) files.push(`blaster/${i}`);
+    for (let i = 1; i <= 3; i++) files.push(`sans/torso_${i}`);
+    for (let i = 0; i <= 5; i++) files.push(`sans/handup_${i}`, `sans/rightstrike_${i}`);
+    for (let i = 0; i <= 4; i++) files.push(`sans/handdown_${i}`);
+    files.push('sans/legs', 'sans/torso', 'bones/cap_top', 'bones/cap_bottom', 'soul/heart_blue');
     for (const [face, frames] of Object.entries(FLOWEY_FACES)) {
       for (let i = 0; i < frames; i++) files.push(`flowey/${face}_${i}`);
     }

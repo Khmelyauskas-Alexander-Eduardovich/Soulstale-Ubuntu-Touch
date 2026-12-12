@@ -9,7 +9,6 @@
   const STRIKE_TOTAL_TIME = 1.7;
   const TALK_LINGER = 1.2;
   const DAMAGE_DIGIT_WIDTH = 36;
-  const ENEMY_SPRITE_HEIGHT = 44; // idle sprite height, before scaling
   const HP_BAR_WIDTH = 100;
   const RISE_LAST_FRAME = 8;
   const RISE_FRAME_TIME = 0.1;
@@ -29,8 +28,8 @@
   }
 
   class Battle {
-    constructor(enemyDef, ctx, { onExit = null } = {}) {
-      this.def = enemyDef;
+    constructor(encounter, ctx, { onExit = null } = {}) {
+      this.encounter = encounter;
       this.ctx = ctx;
       this.onExit = onExit;
       this.textBox = new SS.TextBox();
@@ -47,72 +46,113 @@
     }
 
     reset() {
-      // Stats that can change mid-fight (see the `phase2` block of the enemy data).
-      const { maxHp, def, idleMood, attackMood, flavor, acts, dialogue, attacks } = this.def;
-      this.stats = { maxHp, def, idleMood, attackMood, flavor, acts, dialogue, attacks };
-
       const base = CFG.PLAYER;
-      this.player = { ...base, hp: base.maxHp, items: base.items.map((item) => ({ ...item })) };
-      this.enemy = {
-        hp: this.stats.maxHp,
-        mood: this.stats.idleMood,
-        talking: false,
-        alpha: 1,
-        shake: null,
-        dodge: null,
-        barTimer: 0,
-        hpShown: this.stats.maxHp,
-        animTime: 0,
-        riseFrame: null,
-        hidden: false,
-        laughing: false,
-      };
+      this.krTimer = 0;
+      this.turns = 0;
+      this.player = { ...base, hp: base.maxHp, kr: 0, items: base.items.map((item) => ({ ...item })) };
+      this.enemies = this.encounter.enemies.map((entry) => new SS.Enemy(entry));
 
       this.box = { ...CFG.MENU_BOX };
       this.boxTarget = { ...CFG.MENU_BOX };
-      this.pellets = [];
+      this.hazards = [];
       this.menuIndex = 0;
       this.list = null;
       this.target = null;
+      this.targetEnemy = null;
       this.strike = null;
       this.popup = null;
       this.attack = null;
       this.attackTime = 0;
       this.talkTimer = 0;
-      this.nextAttack = null;
-      this.makeBags();
+      this.plan = null;
+      this.speech = null;
+      this.speaker = null;
+      this.screenShake = null;
+      this.makeFlavorBag();
       this.death = null;
-      this.revived = false;
       this.revive = null;
       this.defeat = null;
       this.reviveFromHp = 0;
 
       this.soul.visible = false;
       this.soul.invincible = 0;
+      this.soul.setMode('red');
 
-      this.startText(this.def.intro, () => this.enterMenu());
+      const music = this.encounter.music || this.enemies[0].def.music;
+      if (music) Audio.playMusic(music);
+      else Audio.stopMusic();
+
+      this.startText(this.encounter.intro || this.enemies[0].def.intro, () => this.enterMenu());
     }
 
-    // Random pickers (no immediate repeats) built from the current stats.
-    makeBags() {
-      this.attackBag = SS.createBag(this.stats.attacks);
-      this.dialogueBag = SS.createBag(this.stats.dialogue);
-      this.flavorBag = SS.createBag(this.stats.flavor);
+    flavorSource() {
+      const tired = this.enemies.find((e) => e.alive && e.tired && e.def.tiredFlavor);
+      if (tired) return tired.def.tiredFlavor;
+      return this.encounter.flavor || this.enemies[0].stats.flavor;
+    }
+
+    makeFlavorBag() {
+      this.flavorBag = SS.createBag(this.flavorSource());
+    }
+
+    living() {
+      return this.enemies.filter((e) => e.alive);
+    }
+
+    enemyById(id) {
+      return this.enemies.find((e) => e.def.id === id);
+    }
+
+    // The fight is over once every enemy that can be beaten has been.
+    killableLeft() {
+      return this.enemies.some((e) => e.alive && e.killable);
+    }
+
+    shake(amount, duration) {
+      this.screenShake = { amount, duration, time: 0 };
     }
 
     // ----------------------------------------------------------------- states
 
+    // Breaks long lines of box text at word boundaries so they never leave the box. Continuation
+    // lines are indented by two spaces, like in the game.
+    wrapPages(pages) {
+      const ctx = this.ctx;
+      ctx.font = `${CFG.FONT_SIZE}px ${CFG.FONT_FAMILY}`;
+      const maxWidth = CFG.MENU_BOX.w - 22 * 2 - CFG.BOX_BORDER * 2;
+
+      const wrapLine = (line) => {
+        const indent = line.startsWith('* ') || line.startsWith('  ') ? '  ' : '';
+        const words = line.trim().split(' ');
+        const lines = [];
+        let current = '';
+        for (const word of words) {
+          const attempt = current ? `${current} ${word}` : word;
+          if (current && ctx.measureText(attempt).width > maxWidth) {
+            lines.push(current);
+            current = indent + word;
+          } else {
+            current = attempt;
+          }
+        }
+        lines.push(line.startsWith('  ') ? `  ${current}` : current);
+        return lines;
+      };
+
+      return (Array.isArray(pages) ? pages : [pages]).map((page) => page.split('\n').flatMap(wrapLine).join('\n'));
+    }
+
     startText(pages, onDone) {
       this.state = 'text';
       this.soul.visible = false;
-      this.textBox.show(pages, { onChar: Audio.textBlip, onFinish: onDone });
+      this.textBox.show(this.wrapPages(pages), { onChar: Audio.textBlip, onFinish: onDone });
     }
 
     enterMenu() {
       this.state = 'menu';
       this.soul.visible = true;
       this.soul.invincible = 0;
-      this.textBox.show(this.flavorBag.next(), { onChar: Audio.textBlip });
+      this.textBox.show(this.wrapPages(this.flavorBag.next()), { onChar: Audio.textBlip });
     }
 
     openList(entries, onCancel = () => this.enterMenu()) {
@@ -123,15 +163,22 @@
 
     // Like Undertale, FIGHT and ACT first ask which enemy you mean (FIGHT also shows its HP).
     openEnemyList(showHp, onSelect) {
-      this.openList([{ label: this.def.label, hpBar: showHp, select: onSelect }]);
+      this.openList(this.living().map((enemy) => ({
+        label: enemy.def.label,
+        hpEnemy: showHp ? enemy : null,
+        select: () => onSelect(enemy),
+      })));
     }
 
     openActList() {
-      this.openEnemyList(false, () => this.openList(this.actEntries(), () => this.openActList()));
+      this.openEnemyList(false, (enemy) => {
+        this.openList(this.actEntries(enemy), () => this.openActList());
+      });
     }
 
-    startTarget() {
+    startTarget(enemy) {
       this.state = 'target';
+      this.targetEnemy = enemy;
       this.soul.visible = false;
       this.textBox.clear();
       const width = CFG.TARGET.width;
@@ -141,34 +188,76 @@
 
     startStrike(damage) {
       this.state = 'strike';
-      // A blow that would kill him is dodged: he buries himself before it lands.
-      const dodging = damage > 0 && damage >= this.enemy.hp && Boolean(this.def.revive) && !this.revived;
-      this.strike = { time: 0, damage: dodging ? 0 : damage, slash: damage > 0, dodging, applied: false };
+      const enemy = this.targetEnemy;
+      // Some enemies always dodge: the slash plays, but it can never hurt them.
+      if (enemy.def.dodgesAll) {
+        this.strike = { time: 0, damage: 0, slash: true, dodging: false, applied: false };
+      } else {
+        // A blow that would kill him is dodged: he buries himself before it lands.
+        const dodging = damage > 0 && damage >= enemy.hp && Boolean(enemy.def.revive) && !enemy.revived;
+        this.strike = { time: 0, damage: dodging ? 0 : damage, slash: damage > 0, dodging, applied: false };
+      }
       if (this.strike.slash) Audio.slash();
+    }
+
+    // Who attacks this turn (a plan is a list of { enemy, entry }): one of them alone, or all
+    // at once. An `exclusive` attack (like the blue soul one) always runs alone.
+    makePlan() {
+      const alive = this.living();
+      const pick = (enemy) => ({ enemy, entry: enemy.attackBag.next() });
+
+      if (alive.length <= 1 || Math.random() < 0.6) return [pick(alive[SS.randInt(0, alive.length - 1)])];
+
+      const plan = alive.map(pick);
+      const exclusive = plan.find((p) => p.entry.exclusive);
+      return exclusive ? [exclusive] : plan;
     }
 
     startEnemyTurn() {
       this.state = 'talk';
       this.soul.visible = false;
-      this.talkTimer = 0;
 
-      // The attack is chosen first: it may come with its own line.
-      this.nextAttack = this.attackBag.next();
-      const line = this.nextAttack.line || this.dialogueBag.next();
-      this.enemy.mood = line.mood;
-      this.textBox.show(line.text, { onChar: () => Audio.floweyBlip(this.enemy.mood) });
+      // The attacks are chosen first: they may come with their own lines.
+      this.plan = this.makePlan();
+      let queue = this.plan.filter((p) => p.entry.line).map((p) => ({ enemy: p.enemy, line: p.entry.line }));
+      if (queue.length === 0) {
+        const member = this.plan[SS.randInt(0, this.plan.length - 1)].enemy;
+        queue = [{ enemy: member, line: member.dialogueBag.next() }];
+      }
+      this.speech = { queue, index: 0 };
+      this.showSpeech(queue[0].enemy, queue[0].line);
+    }
+
+    showSpeech(enemy, line) {
+      this.speaker = enemy;
+      this.speechLine = line;
+      enemy.mood = line.mood;
+      this.talkTimer = 0;
+      this.textBox.show(line.text, { onChar: () => enemy.blip() });
+    }
+
+    // Merges the attacks of everyone in the plan into one: the box fits the biggest of them.
+    buildAttack(plan) {
+      return SS.mergeAttacks(plan.map(({ enemy, entry }) => ({
+        enemy,
+        attack: entry.create({ combo: plan.length > 1 }),
+      })));
     }
 
     startAttack() {
-      const entry = this.nextAttack || this.attackBag.next();
-      this.nextAttack = null;
-      this.attack = entry.create();
+      const plan = this.plan || this.makePlan();
+      this.plan = null;
+      this.attack = this.buildAttack(plan);
       this.attackTime = 0;
-      this.pellets = [];
-      this.enemy.mood = this.stats.attackMood;
-      this.enemy.talking = false;
+      this.hazards = [];
+      for (const enemy of this.living()) {
+        enemy.talking = false;
+        enemy.mood = plan.some((p) => p.enemy === enemy) ? enemy.stats.attackMood : enemy.stats.idleMood;
+      }
+      for (const { enemy, pose } of this.attack.poses) enemy.pose = { name: pose, time: 0 };
       this.boxTarget = { ...this.attack.box };
       this.soul.place(this.boxTarget.x + this.boxTarget.w / 2, this.boxTarget.y + this.boxTarget.h / 2);
+      this.soul.setMode(this.attack.soulMode, { slam: true });
       this.soul.visible = true;
       this.soul.invincible = 0;
       this.textBox.clear();
@@ -176,29 +265,39 @@
     }
 
     endAttack() {
-      this.pellets = [];
+      this.hazards = [];
       this.attack = null;
       this.soul.visible = false;
       this.soul.invincible = 0;
-      this.enemy.mood = this.stats.idleMood;
+      this.soul.setMode('red');
+      this.turns++;
+      for (const enemy of this.living()) {
+        // Some enemies wear out after a number of turns and can then be spared.
+        if (enemy.def.tiredAfter && this.turns >= enemy.def.tiredAfter && !enemy.tired) {
+          enemy.tired = true;
+          this.makeFlavorBag();
+        }
+        enemy.mood = enemy.tired ? 'sleepy' : enemy.stats.idleMood;
+        enemy.pose = null;
+      }
       this.boxTarget = { ...CFG.MENU_BOX };
       this.state = 'boxReturn';
     }
 
-    startRevive() {
-      this.revived = true;
+    startRevive(enemy) {
+      enemy.revived = true;
       this.state = 'revive';
       this.soul.visible = false;
-      this.revive = { phase: 'underground', time: 0, line: 0 };
-      this.enemy.hidden = true;
-      this.enemy.mood = this.stats.idleMood;
+      this.revive = { enemy, phase: 'underground', time: 0, line: 0 };
+      enemy.hidden = true;
+      enemy.mood = enemy.stats.idleMood;
     }
 
     // Stronger stats and a fresh attack/dialogue cycle for the second half of the fight.
-    enterPhaseTwo() {
-      Object.assign(this.stats, this.def.phase2);
-      this.makeBags();
-      this.nextAttack = null;
+    enterPhaseTwo(enemy) {
+      enemy.enterPhaseTwo();
+      this.makeFlavorBag();
+      this.plan = null;
       this.menuIndex = 0;
     }
 
@@ -208,32 +307,40 @@
     }
 
     showReviveLine() {
-      const line = this.def.revive.lines[this.revive.line];
-      this.enemy.mood = line.mood;
-      this.talkTimer = 0;
-      this.textBox.show(line.text, { onChar: () => Audio.floweyBlip(this.enemy.mood) });
+      const r = this.revive;
+      this.showSpeech(r.enemy, r.enemy.def.revive.lines[r.line]);
     }
 
-    startDefeat() {
+    startDefeat(enemy) {
       this.state = 'defeat';
       this.soul.visible = false;
-      this.defeat = { phase: 'speak', line: 0, time: 0 };
+      this.defeat = { enemy, phase: 'speak', lines: enemy.def.defeat.lines, line: 0, time: 0, finale: false };
       this.showDefeatLine();
     }
 
+    // Sparing a worn-out enemy: it says its piece and leaves, which ends the fight.
+    startSpare(enemy) {
+      this.state = 'defeat';
+      this.soul.visible = false;
+      this.defeat = { enemy, phase: 'speak', lines: enemy.def.spare.lines, line: 0, time: 0, finale: false };
+      this.showDefeatLine();
+    }
+
+    // Defeat lines belong to the fallen enemy; finale lines name who says them.
     showDefeatLine() {
-      const line = this.def.defeat.lines[this.defeat.line];
-      this.enemy.mood = line.mood;
-      this.talkTimer = 0;
+      const d = this.defeat;
+      const line = d.lines[d.line];
+      const speaker = line.enemy ? this.enemyById(line.enemy) : d.enemy;
       if (line.shake) {
-        this.enemy.shake = { time: 0, duration: 0.9 };
+        speaker.shake = { time: 0, duration: 0.9 };
         Audio.enemyHurt();
       }
-      this.textBox.show(line.text, { onChar: () => Audio.floweyBlip(this.enemy.mood) });
+      this.showSpeech(speaker, line);
     }
 
     startDeath() {
       this.state = 'dead';
+      Audio.stopMusic();
       this.soul.invincible = 0;
       this.death = { time: 0, broke: false, shattered: false, shards: [], x: this.soul.x, y: this.soul.y };
     }
@@ -247,8 +354,13 @@
       }
 
       this.updateBox(dt);
-      this.updateEnemy(dt);
+      for (const enemy of this.enemies) enemy.update(dt);
       this.updatePopup(dt);
+      if (this.state !== 'dead' && this.state !== 'won') this.updateKarma(dt);
+      if (this.screenShake) {
+        this.screenShake.time += dt;
+        if (this.screenShake.time > this.screenShake.duration) this.screenShake = null;
+      }
 
       switch (this.state) {
         case 'text': this.updateText(dt); break;
@@ -286,24 +398,6 @@
       return { x: this.box.x + b, y: this.box.y + b, w: this.box.w - b * 2, h: this.box.h - b * 2 };
     }
 
-    updateEnemy(dt) {
-      const e = this.enemy;
-      e.animTime += dt;
-      if (e.shake) {
-        e.shake.time += dt;
-        if (e.shake.time > e.shake.duration) e.shake = null;
-      }
-      if (e.dodge) {
-        e.dodge.time += dt;
-        if (e.dodge.time > e.dodge.duration) e.dodge = null;
-      }
-      if (e.barTimer > 0) e.barTimer -= dt;
-
-      // The HP bar drains (or refills) smoothly toward the real value.
-      const diff = e.hp - e.hpShown;
-      e.hpShown = Math.abs(diff) < 0.5 ? e.hp : e.hpShown + diff * Math.min(1, dt * 7);
-    }
-
     updatePopup(dt) {
       if (!this.popup) return;
       this.popup.time += dt;
@@ -333,7 +427,7 @@
 
       Audio.select();
       switch (button.id) {
-        case 'fight': this.openEnemyList(true, () => this.startTarget()); break;
+        case 'fight': this.openEnemyList(true, (enemy) => this.startTarget(enemy)); break;
         case 'act': this.openActList(); break;
         case 'item': {
           const entries = this.itemEntries();
@@ -345,8 +439,8 @@
       }
     }
 
-    actEntries() {
-      return this.stats.acts.map((act) => ({
+    actEntries(enemy) {
+      return enemy.stats.acts.map((act) => ({
         label: act.name,
         select: () => this.startText(act.text, () => this.startEnemyTurn()),
       }));
@@ -360,9 +454,13 @@
     }
 
     mercyEntries() {
-      const mercy = this.def.mercy;
+      const mercy = this.encounter.mercy || this.enemies[0].def.mercy;
+      const tired = this.living().find((e) => e.tired && e.def.spare);
+      const spare = tired
+        ? { label: 'Spare', highlight: true, select: () => this.startSpare(tired) }
+        : { label: 'Spare', select: () => this.startText(mercy.spare, () => this.startEnemyTurn()) };
       return [
-        { label: 'Spare', select: () => this.startText(mercy.spare, () => this.startEnemyTurn()) },
+        spare,
         { label: 'Flee', select: () => this.startText(mercy.flee, () => this.startEnemyTurn()) },
       ];
     }
@@ -370,6 +468,7 @@
     useItem(index) {
       const item = this.player.items.splice(index, 1)[0];
       const before = this.player.hp;
+      this.player.kr = 0; // food cures the poison
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + item.heal);
       Audio.heal();
 
@@ -419,55 +518,56 @@
 
     // Closer to the center of the target = more damage.
     computeDamage(distance, halfWidth) {
-      const base = this.player.atk - this.stats.def + SS.randInt(0, 2);
+      const base = this.player.atk - this.targetEnemy.stats.def + SS.randInt(0, 2);
       const multiplier = distance <= 12 ? 2.2 : Math.max(0.2, (1 - distance / halfWidth) * 2);
       return Math.max(1, Math.round(base * multiplier));
     }
 
     updateStrike(dt) {
       const s = this.strike;
+      const e = this.targetEnemy;
       s.time += dt;
 
-      if (s.dodging) this.updateBurrow(s.time);
+      if (s.dodging) this.updateBurrow(e, s.time);
 
       const hitTime = s.slash ? STRIKE_HIT_TIME : 0.15;
       if (!s.applied && s.time >= hitTime) {
         s.applied = true;
-        this.applyPlayerAttack(s.damage, s.dodging);
+        this.applyPlayerAttack(e, s.damage, s.dodging);
       }
 
       if (s.time >= STRIKE_TOTAL_TIME) {
         this.strike = null;
-        if (s.dodging) this.startRevive();
-        else if (this.enemy.hp > 0) this.startEnemyTurn();
-        else this.startDefeat();
+        if (s.dodging) this.startRevive(e);
+        else if (e.hp > 0 || !e.killable) this.startEnemyTurn();
+        else this.startDefeat(e);
       }
     }
 
     // Plays the rise animation backwards, then hides him underground.
-    updateBurrow(time) {
-      const e = this.enemy;
+    updateBurrow(enemy, time) {
       const frame = RISE_LAST_FRAME - Math.floor(time / RISE_FRAME_TIME);
-      e.riseFrame = frame >= 0 ? frame : null;
-      e.hidden = frame < 0;
+      enemy.riseFrame = frame >= 0 ? frame : null;
+      enemy.hidden = frame < 0;
     }
 
-    applyPlayerAttack(damage, buried = false) {
-      this.popup = { value: damage, time: 0 };
+    applyPlayerAttack(enemy, damage, buried = false) {
+      this.popup = { enemy, value: damage, time: 0 };
       if (damage <= 0) {
-        if (!buried) this.enemy.dodge = { time: 0, duration: 0.7 };
+        if (!buried) enemy.dodge = { time: 0, duration: 0.7 };
         return;
       }
-      this.enemy.hp = Math.max(0, this.enemy.hp - damage);
-      this.enemy.barTimer = 2.0;
-      this.enemy.shake = { time: 0, duration: 1.0 };
+      enemy.hp = Math.max(0, enemy.hp - damage);
+      enemy.barTimer = 2.0;
+      enemy.shake = { time: 0, duration: 1.0 };
       Audio.enemyHurt();
     }
 
     // Types out the current speech; returns true once the player (or the timer) moves it along.
     updateSpeech(dt) {
+      const speaker = this.speaker;
       this.textBox.update(dt);
-      this.enemy.talking = this.textBox.typing;
+      speaker.talking = this.textBox.typing;
 
       if (this.textBox.typing) {
         if (Input.pressed('confirm') || Input.pressed('cancel')) this.textBox.skipTyping();
@@ -477,19 +577,35 @@
       this.talkTimer += dt;
       if (this.talkTimer < TALK_LINGER && !Input.pressed('confirm')) return false;
 
+      // A line with several pages (a joke: setup, then punchline) goes on to the next page.
+      if (this.textBox.pageIndex < this.textBox.pages.length - 1) {
+        this.textBox.confirm();
+        this.talkTimer = 0;
+        const line = this.speechLine;
+        if (line && line.punchMood && this.textBox.pageIndex === this.textBox.pages.length - 1) {
+          speaker.mood = line.punchMood;
+        }
+        return false;
+      }
+
       this.textBox.clear();
-      this.enemy.talking = false;
+      speaker.talking = false;
       return true;
     }
 
+    // Everyone who has something to say speaks in turn, then the attack starts.
     updateTalk(dt) {
-      if (this.updateSpeech(dt)) this.startAttack();
+      if (!this.updateSpeech(dt)) return;
+      const sp = this.speech;
+      sp.index++;
+      if (sp.index < sp.queue.length) this.showSpeech(sp.queue[sp.index].enemy, sp.queue[sp.index].line);
+      else this.startAttack();
     }
 
     // He buries himself, comes back at full HP, taunts you and laughs.
     updateRevive(dt) {
       const r = this.revive;
-      const e = this.enemy;
+      const e = r.enemy;
       r.time += dt;
 
       switch (r.phase) {
@@ -506,8 +622,8 @@
             e.riseFrame = frame;
           } else {
             e.riseFrame = null;
-            e.mood = this.stats.attackMood;
-            this.enterPhaseTwo();
+            this.enterPhaseTwo(e);
+            e.mood = e.stats.attackMood;
             this.reviveFromHp = e.hp;
             Audio.heal();
             this.setRevivePhase('recover');
@@ -518,7 +634,7 @@
         // Back above ground, his HP refills.
         case 'recover': {
           const t = Math.min(1, r.time / REVIVE_RECOVER_TIME);
-          e.hp = Math.round(this.reviveFromHp + (this.stats.maxHp - this.reviveFromHp) * t);
+          e.hp = Math.round(this.reviveFromHp + (e.stats.maxHp - this.reviveFromHp) * t);
           e.barTimer = 0.5;
           if (t >= 1) this.setRevivePhase('pause');
           break;
@@ -534,7 +650,7 @@
         case 'speak':
           if (!this.updateSpeech(dt)) break;
           r.line++;
-          if (r.line < this.def.revive.lines.length) {
+          if (r.line < e.def.revive.lines.length) {
             this.showReviveLine();
           } else {
             e.mood = 'laugh';
@@ -556,58 +672,115 @@
     }
 
     updateAttack(dt) {
-      this.soul.update(dt, this.innerBounds());
+      const blue = this.soul.mode === 'blue';
+      // A blue soul only starts to fall once the box has finished moving.
+      if (!blue || this.boxSettled()) this.soul.update(dt, this.innerBounds());
       if (!this.boxSettled()) return;
+
+      if (this.soul.slammed) {
+        this.soul.slammed = false;
+        Audio.impact();
+        this.shake(4, 0.2);
+      }
 
       this.attackTime += dt;
       const api = {
         soul: this.soul,
         box: this.box,
-        origin: this.def.origin,
-        spawn: (pellet) => this.pellets.push(pellet),
+        inner: this.innerBounds(),
+        spawn: (hazard) => this.hazards.push(hazard),
+        shake: (amount, duration) => this.shake(amount, duration),
       };
       this.attack.update(dt, api);
 
-      for (const pellet of this.pellets) {
-        pellet.update(dt);
-        if (this.soul.invincible <= 0 && pellet.collides(this.soul)) {
-          this.damagePlayer(pellet.damage);
+      for (const hazard of this.hazards) {
+        hazard.update(dt);
+        if (this.soul.invincible <= 0 && hazard.collides(this.soul)) {
+          this.damagePlayer(hazard);
           if (this.state === 'dead') return;
         }
       }
-      this.pellets = this.pellets.filter((p) => !p.dead && !p.isOffscreen());
+      this.hazards = this.hazards.filter((h) => !h.dead && !h.isOffscreen());
 
       if (this.attackTime >= this.attack.duration) this.endAttack();
     }
 
-    damagePlayer(amount) {
-      this.player.hp = Math.max(0, this.player.hp - amount);
-      this.soul.hurt();
+    damagePlayer(hazard) {
+      const p = this.player;
+      p.hp = Math.max(0, p.hp - Math.round(hazard.damage));
+      // Karma can poison you down to 1 HP, but only a direct hit can kill.
+      p.kr = Math.min(p.kr + (hazard.karma || 0), Math.max(0, p.hp - 1));
+      this.soul.hurt(hazard.iframes ?? CFG.INVINCIBLE_TIME);
       Audio.hit();
-      if (this.player.hp <= 0) this.startDeath();
+      if (p.hp <= 0) this.startDeath();
+    }
+
+    // Karmic Retribution keeps draining HP after a hit, until it runs out or you are at 1 HP.
+    updateKarma(dt) {
+      const p = this.player;
+      if (p.kr <= 0) { this.krTimer = 0; return; }
+      this.krTimer += dt;
+      while (this.krTimer >= CFG.KR_TICK && p.kr > 0) {
+        this.krTimer -= CFG.KR_TICK;
+        if (p.hp > 1) {
+          p.hp--;
+          p.kr--;
+        } else {
+          p.kr = 0;
+        }
+      }
+      p.kr = Math.min(p.kr, Math.max(0, p.hp - 1));
     }
 
     updateBoxReturn() {
       if (this.boxSettled()) this.enterMenu();
     }
 
-    // His last words, then he fades away and the victory text appears.
+    // The fallen enemy's last words, then it fades away. Once the last beatable enemy is gone
+    // the others (if any) get their finale, leave, and the victory text appears.
     updateDefeat(dt) {
       const d = this.defeat;
 
       if (d.phase === 'speak') {
         if (!this.updateSpeech(dt)) return;
         d.line++;
-        if (d.line < this.def.defeat.lines.length) this.showDefeatLine();
-        else d.phase = 'fade';
+        if (d.line < d.lines.length) {
+          this.showDefeatLine();
+        } else {
+          d.phase = d.finale ? 'leave' : 'fade';
+          d.time = 0;
+        }
         return;
       }
 
       d.time += dt;
-      this.enemy.alpha = Math.max(0, 1 - d.time / 1.5);
-      if (d.time >= 1.8) {
-        this.enemy.alpha = 0;
-        this.startText(this.def.winText, () => { this.state = 'won'; });
+
+      if (d.phase === 'fade') {
+        d.enemy.alpha = Math.max(0, 1 - d.time / 1.5);
+        if (d.time < 1.8) return;
+        d.enemy.alpha = 0;
+        d.enemy.defeated = true;
+
+        const finale = this.encounter.finale;
+        if (this.killableLeft()) {
+          this.startEnemyTurn();
+        } else if (finale && finale.length > 0) {
+          Object.assign(d, { phase: 'speak', lines: finale, line: 0, finale: true });
+          this.showDefeatLine();
+        } else {
+          d.phase = 'leave';
+          d.time = 0;
+        }
+        return;
+      }
+
+      // 'leave': whoever is still standing walks off.
+      for (const enemy of this.living()) enemy.alpha = Math.max(0, 1 - d.time / 1.2);
+      if (d.time >= (this.living().length > 0 ? 1.5 : 0.2)) {
+        for (const enemy of this.living()) enemy.alpha = 0;
+        Audio.stopMusic();
+        const winText = this.encounter.winText || this.enemies[0].def.winText;
+        this.startText(winText, () => { this.state = 'won'; });
       }
     }
 
@@ -653,17 +826,26 @@
         return;
       }
 
-      this.drawEnemy();
+      ctx.save();
+      if (this.screenShake) {
+        const k = 1 - this.screenShake.time / this.screenShake.duration;
+        const amount = this.screenShake.amount * k;
+        ctx.translate(Math.round(SS.rand(-amount, amount)), Math.round(SS.rand(-amount, amount)));
+      }
+
+      for (const enemy of this.enemies) enemy.draw(ctx);
       this.drawStrike();
-      this.drawEnemyBar();
+      for (const enemy of this.enemies) this.drawEnemyBar(enemy);
       this.drawPopup();
       this.drawBox();
       this.drawBoxContent();
       this.drawStats();
       this.drawButtons();
+      const inner = this.innerBounds();
       if (this.state === 'attack' && this.attack.draw && this.boxSettled()) {
-        this.attack.draw(this.ctx, { box: this.box, soul: this.soul });
+        this.attack.draw(ctx, { box: this.box, inner, soul: this.soul });
       }
+      for (const hazard of this.hazards) hazard.draw(ctx, inner);
       if (this.bubbleVisible()) this.drawBubble();
 
       if (this.state === 'dead') {
@@ -671,58 +853,17 @@
       } else {
         this.soul.draw(ctx);
       }
-      for (const pellet of this.pellets) pellet.draw(ctx);
+      ctx.restore();
 
       if (this.state === 'won') this.drawText('Press Z to return to the menu', 190, 440, '#888', 20);
     }
 
-    drawText(text, x, y, color = '#fff', size = CFG.FONT_SIZE) {
+    drawText(text, x, y, color = '#fff', size = CFG.FONT_SIZE, font = CFG.FONT_FAMILY) {
       const ctx = this.ctx;
-      ctx.font = `${size}px ${CFG.FONT_FAMILY}`;
+      ctx.font = `${size}px ${font}`;
       ctx.textBaseline = 'top';
       ctx.fillStyle = color;
       ctx.fillText(text, Math.round(x), Math.round(y));
-    }
-
-    enemyImage() {
-      const e = this.enemy;
-      if (e.riseFrame !== null) return Assets.get(`rise/${e.riseFrame}`);
-
-      const frames = Assets.FLOWEY_FACES[e.mood] || 1;
-      // Mouth flaps while talking; while laughing the face alternates quickly.
-      const laughFrame = Math.floor(e.animTime / 0.09) % 2;
-      const frame = (e.laughing ? laughFrame : (e.talking ? 1 : 0)) && frames > 1 ? 1 : 0;
-      return Assets.get(`flowey/${e.mood}_${frame}`);
-    }
-
-    enemyRect() {
-      const img = this.enemyImage();
-      const w = img.width * CFG.ENEMY_SCALE;
-      const h = img.height * CFG.ENEMY_SCALE;
-      return { x: this.def.pos.x - w / 2, y: this.def.pos.y - h, w, h, img };
-    }
-
-    enemyOffsetX() {
-      const e = this.enemy;
-      let offset = 0;
-      if (e.shake) {
-        const t = e.shake.time / e.shake.duration;
-        offset += Math.sin(e.shake.time * 70) * 14 * (1 - t);
-      }
-      if (e.laughing) offset += Math.sin(e.animTime * 45) * 3;
-      if (e.dodge) {
-        offset += Math.sin(Math.PI * (e.dodge.time / e.dodge.duration)) * 34;
-      }
-      return Math.round(offset);
-    }
-
-    drawEnemy() {
-      if (this.enemy.alpha <= 0 || this.enemy.hidden) return;
-      const ctx = this.ctx;
-      const r = this.enemyRect();
-      ctx.globalAlpha = this.enemy.alpha;
-      ctx.drawImage(r.img, Math.round(r.x + this.enemyOffsetX()), Math.round(r.y), r.w, r.h);
-      ctx.globalAlpha = 1;
     }
 
     drawStrike() {
@@ -730,50 +871,47 @@
       const frame = Math.floor(this.strike.time / STRIKE_FRAME_TIME);
       if (frame >= STRIKE_FRAMES) return;
 
+      const e = this.targetEnemy;
       const img = Assets.get(`strike/${frame}`);
       const w = img.width * CFG.ENEMY_SCALE;
       const h = img.height * CFG.ENEMY_SCALE;
-      const centerY = this.def.pos.y - (ENEMY_SPRITE_HEIGHT * CFG.ENEMY_SCALE) / 2;
-      this.ctx.drawImage(img, Math.round(this.def.pos.x - w / 2), Math.round(centerY - h / 2), w, h);
+      this.ctx.drawImage(img, Math.round(e.pos.x - w / 2), Math.round(e.centerY() - h / 2), w, h);
     }
 
-    enemyHeadY() {
-      return this.def.pos.y - ENEMY_SPRITE_HEIGHT * CFG.ENEMY_SCALE;
-    }
-
-    drawEnemyBar() {
-      if (this.enemy.barTimer <= 0) return;
+    drawEnemyBar(enemy) {
+      if (enemy.barTimer <= 0 || enemy.hidden) return;
       const ctx = this.ctx;
-      const x = this.def.pos.x - HP_BAR_WIDTH / 2;
-      const y = this.enemyHeadY() - 24;
+      const x = enemy.pos.x - HP_BAR_WIDTH / 2;
+      const y = enemy.headY() - 24;
       ctx.fillStyle = '#f00';
       ctx.fillRect(x, y, HP_BAR_WIDTH, 14);
       ctx.fillStyle = '#0f0';
-      ctx.fillRect(x, y, Math.round(HP_BAR_WIDTH * this.enemy.hpShown / this.stats.maxHp), 14);
+      ctx.fillRect(x, y, Math.round(HP_BAR_WIDTH * enemy.hpShown / enemy.stats.maxHp), 14);
     }
 
     drawPopup() {
       if (!this.popup) return;
       const ctx = this.ctx;
-      const t = this.popup.time;
-      const bounce = Math.abs(Math.sin(t * 7)) * 36 * Math.exp(-t * 3.5);
-      const baseY = this.enemyHeadY() - 24 - 44; // above the HP bar
-      const y = Math.round(baseY - bounce);
+      const { enemy, value, time } = this.popup;
+      const bounce = Math.abs(Math.sin(time * 7)) * 36 * Math.exp(-time * 3.5);
+      const baseY = enemy.headY() - 24 - 44; // above the HP bar
+      const y = Math.max(2, Math.round(baseY - bounce));
 
-      if (this.popup.value <= 0) {
+      if (value <= 0) {
         const miss = Assets.tinted('damage/miss', '#aaa');
-        ctx.drawImage(miss, Math.round(this.def.pos.x - miss.width / 2), y);
+        ctx.drawImage(miss, Math.round(enemy.pos.x - miss.width / 2), y);
         return;
       }
 
-      const digits = String(this.popup.value).split('');
-      const x0 = this.def.pos.x - (digits.length * DAMAGE_DIGIT_WIDTH) / 2;
+      const digits = String(value).split('');
+      const x0 = enemy.pos.x - (digits.length * DAMAGE_DIGIT_WIDTH) / 2;
       digits.forEach((digit, i) => {
         ctx.drawImage(Assets.tinted(`damage/${digit}`, '#f00'), Math.round(x0 + i * DAMAGE_DIGIT_WIDTH), y);
       });
     }
 
     bubbleVisible() {
+      if (!this.speaker) return false;
       if (this.state === 'talk') return true;
       if (this.state === 'revive') return this.revive.phase === 'speak' && this.textBox.pages.length > 0;
       if (this.state === 'defeat') return this.defeat.phase === 'speak' && this.textBox.pages.length > 0;
@@ -782,29 +920,39 @@
 
     drawBubble() {
       const ctx = this.ctx;
+      const speaker = this.speaker;
+      const spec = speaker.bubble;
+      const font = (typeof spec.font === 'function' ? spec.font(speaker.mood) : spec.font) || CFG.FONT_FAMILY;
       const full = this.textBox.fullLines();
       const visible = this.textBox.visibleLines();
       const size = 22;
       const lineH = 28;
 
-      ctx.font = `${size}px ${CFG.FONT_FAMILY}`;
+      ctx.font = `${size}px ${font}`;
       const textW = Math.max(...full.map((line) => ctx.measureText(line).width));
       const w = Math.ceil(textW) + 36;
       const h = full.length * lineH + 24;
-      const x = 392;
-      const y = Math.min(165 - 34, this.box.y - 6 - h); // never overlaps the fight box
+      const opensLeft = spec.side === 'left';
+      const x = opensLeft ? speaker.pos.x - spec.dx - w : speaker.pos.x + spec.dx;
+      const y = Math.min(speaker.headY() + spec.dy, this.box.y - 6 - h); // never overlaps the fight box
 
       ctx.fillStyle = '#fff';
       roundedRect(ctx, x, y, w, h, 12);
       ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(x + 2, y + 24);
-      ctx.lineTo(x - 18, y + 34);
-      ctx.lineTo(x + 2, y + 44);
+      if (opensLeft) {
+        ctx.moveTo(x + w - 2, y + 24);
+        ctx.lineTo(x + w + 18, y + 34);
+        ctx.lineTo(x + w - 2, y + 44);
+      } else {
+        ctx.moveTo(x + 2, y + 24);
+        ctx.lineTo(x - 18, y + 34);
+        ctx.lineTo(x + 2, y + 44);
+      }
       ctx.closePath();
       ctx.fill();
 
-      visible.forEach((line, i) => this.drawText(line, x + 18, y + 12 + i * lineH, '#000', size));
+      visible.forEach((line, i) => this.drawText(line, x + 18, y + 12 + i * lineH, '#000', size, font));
     }
 
     drawBox() {
@@ -828,8 +976,8 @@
       if (this.state === 'list') {
         this.list.entries.forEach((entry, i) => {
           const y = textY + i * CFG.LINE_HEIGHT;
-          this.drawText(`* ${entry.label}`, b.x + 62, y);
-          if (entry.hpBar) this.drawListHpBar(b.x + 280, y + 6);
+          this.drawText(`* ${entry.label}`, b.x + 62, y, entry.highlight ? '#ff0' : '#fff');
+          if (entry.hpEnemy) this.drawListHpBar(b.x + 280, y + 6, entry.hpEnemy);
         });
       } else if (this.state === 'target') {
         this.drawTarget();
@@ -842,12 +990,12 @@
       }
     }
 
-    drawListHpBar(x, y) {
+    drawListHpBar(x, y, enemy) {
       const ctx = this.ctx;
       ctx.fillStyle = '#f00';
       ctx.fillRect(x, y, HP_BAR_WIDTH, 17);
       ctx.fillStyle = '#0f0';
-      ctx.fillRect(x, y, Math.round(HP_BAR_WIDTH * this.enemy.hp / this.stats.maxHp), 17);
+      ctx.fillRect(x, y, Math.round(HP_BAR_WIDTH * enemy.hp / enemy.stats.maxHp), 17);
     }
 
     drawTarget() {
@@ -870,12 +1018,20 @@
       this.drawText(`LV ${p.lv}`, 150, 402, '#fff', 22);
       ctx.drawImage(Assets.get('ui/hpname'), 244, 405);
 
-      const barW = Math.round(p.maxHp * 2.4);
+      const barW = Math.round(p.maxHp * CFG.HP_BAR_SCALE);
+      const px = (hp) => Math.round(barW * hp / p.maxHp);
       ctx.fillStyle = '#f00';
       ctx.fillRect(284, 403, barW, 21);
       ctx.fillStyle = '#ff0';
-      ctx.fillRect(284, 403, Math.round(barW * p.hp / p.maxHp), 21);
-      this.drawText(`${p.hp} / ${p.maxHp}`, 284 + barW + 14, 402, '#fff', 22);
+      ctx.fillRect(284, 403, px(p.hp), 21);
+      // The part of the HP that Karmic Retribution is about to take.
+      if (p.kr > 0) {
+        ctx.fillStyle = '#f0f';
+        ctx.fillRect(284 + px(p.hp - p.kr), 403, px(p.hp) - px(p.hp - p.kr), 21);
+      }
+      const labelX = 284 + barW + 12;
+      this.drawText('KR', labelX, 402, '#fff', 22);
+      this.drawText(`${p.hp} / ${p.maxHp}`, labelX + 40, 402, p.kr > 0 ? '#f0f' : '#fff', 22);
     }
 
     drawButtons() {

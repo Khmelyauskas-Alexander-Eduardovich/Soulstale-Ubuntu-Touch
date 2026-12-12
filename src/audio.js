@@ -10,6 +10,11 @@
     floweyTalkCreepy: { files: ['flowey_talk_2'], volume: 0.6 },
     floweyLaugh: { files: ['flowey_laugh'], volume: 0.8 },
     slash: { files: ['slash'], volume: 0.7 },
+    sansTalk: { files: ['sans_talk'], volume: 0.5 },
+    impact: { files: ['impact'], volume: 0.7 },
+    blasterCharge: { files: ['blaster_charge'], volume: 0.6 },
+    blasterFire: { files: ['blaster_fire'], volume: 0.7 },
+    boneWarn: { files: ['bone_warn'], volume: 0.5 },
     hurt: { files: ['hurt'], volume: 0.7 },
     enemyHurt: { files: ['enemy_hurt'], volume: 0.7 },
     heal: { files: ['heal'], volume: 0.7 },
@@ -38,9 +43,32 @@
     instance.play().catch(() => { /* autoplay blocked until the first key press */ });
   }
 
+  // Background music: one looping track at a time (assets/music/<name>.webm).
+  let musicTrack = null;
+
+  function startTrack() {
+    if (musicTrack) musicTrack.play().catch(() => { /* blocked until the first key press */ });
+  }
+
   SS.Audio = {
-    // Kept so input.js can call it on the first key press.
-    unlock() {},
+    // Called by input.js on every key press: starts music the browser blocked until now.
+    unlock() {
+      if (musicTrack && musicTrack.paused) startTrack();
+    },
+
+    playMusic(name, volume = 0.5) {
+      this.stopMusic();
+      musicTrack = new Audio(`assets/music/${name}.webm`);
+      musicTrack.loop = true;
+      musicTrack.volume = volume;
+      startTrack();
+    },
+
+    stopMusic() {
+      if (!musicTrack) return;
+      musicTrack.pause();
+      musicTrack = null;
+    },
 
     move: () => play('move'),
     select: () => play('select'),
@@ -49,6 +77,11 @@
     floweyBlip: (mood) => play(CREEPY_MOODS.includes(mood) ? 'floweyTalkCreepy' : 'floweyTalk'),
     floweyLaugh: () => play('floweyLaugh'),
     slash: () => play('slash'),
+    sansBlip: () => play('sansTalk'),
+    impact: () => play('impact'),
+    blasterCharge: () => play('blasterCharge'),
+    blasterFire: () => play('blasterFire'),
+    boneWarn: () => play('boneWarn'),
     hit: () => play('hurt'),
     enemyHurt: () => play('enemyHurt'),
     heal: () => play('heal'),

@@ -274,6 +274,24 @@
     };
   }
 
+  // ------------------------------------------------------------- sprite
+
+  function drawFlowey(ctx, e, x) {
+    let img;
+    if (e.riseFrame !== null) {
+      img = Assets.get(`rise/${e.riseFrame}`);
+    } else {
+      const frames = Assets.FLOWEY_FACES[e.mood] || 1;
+      // Mouth flaps while talking; while laughing the face alternates quickly.
+      const laughFrame = Math.floor(e.animTime / 0.09) % 2;
+      const frame = (e.laughing ? laughFrame : (e.talking ? 1 : 0)) && frames > 1 ? 1 : 0;
+      img = Assets.get(`flowey/${e.mood}_${frame}`);
+    }
+    const w = img.width * SS.CFG.ENEMY_SCALE;
+    const h = img.height * SS.CFG.ENEMY_SCALE;
+    ctx.drawImage(img, Math.round(x - w / 2), Math.round(e.pos.y - h), w, h);
+  }
+
   // ---------------------------------------------------------------- data
 
   // Attacks are picked at random (never the same one twice in a row). An attack may carry its
@@ -285,9 +303,19 @@
     label: 'Flowey',
     maxHp: 60,
     def: 0,
-    // Bottom-center anchor of the sprite, and the point pellets are fired from.
+    id: 'flowey',
+    // Bottom-center anchor of the sprite (default position) and sprite height once scaled.
     pos: { x: 320, y: 215 },
-    origin: { x: 320, y: 175 },
+    height: 88,
+    // Where pellets are fired from, relative to `pos`.
+    origin: { x: 0, y: -40 },
+    // Speech bubble: which side of the enemy it opens on, and its offset.
+    bubble: { side: 'right', dx: 72, dy: 4 },
+    dodgeDistance: 34,
+    // The player has 99 HP (LV 20): his pellets hit 5x harder than the numbers in the attacks.
+    damageScale: 5,
+    blip: (enemy) => SS.Audio.floweyBlip(enemy.mood),
+    render: drawFlowey,
     idleMood: 'nice',
     attackMood: 'evil',
     hurtMood: 'hurt',

@@ -413,7 +413,8 @@
   }
 
   // Fake Spare: walls of bones close in from both sides, with no way out.
-  function suffocateAttack() {
+  // The walls close in. Normally the poison leaves you at 1 HP; with `lethal` there is no way out.
+  function suffocateAttack(lethal = false) {
     const speed = 90;
     let timer = 0.2;
     return {
@@ -427,7 +428,9 @@
         const inner = api.inner;
         const top = inner.y - BONE_EXTRA;
         const h = inner.h + BONE_EXTRA * 2;
-        const props = { y: top, h, damage: 1, karma: 30, iframes: 0.12 };
+        const props = lethal
+          ? { y: top, h, damage: 40, karma: 0, iframes: 0.12 }
+          : { y: top, h, damage: 1, karma: 30, iframes: 0.12 };
         api.spawn(new Bone({ x: inner.x - 6, vx: speed, ...props }));
         api.spawn(new Bone({ x: inner.x + inner.w + 6, vx: -speed, ...props }));
       },
@@ -500,7 +503,7 @@
 
   // ----------------------------------------------------------------- sprite
 
-  const FACES = { normal: 0, sleepy: 1, serious: 2, wink: 3, closed: 4, grin: 5 };
+  const FACES = { normal: 0, sleepy: 1, serious: 2, wink: 3, closed: 4, grin: 5, empty: 5 };
 
   // The sprites are stacked like in the game: legs, then the torso right on top of them
   // (only the top 25 rows of the torso sprite have drawing in them), then the head.
@@ -649,7 +652,16 @@
         { mood: 'wink', text: "heh heh heh.\nkid, did you\nreally think\nit'd be that\neasy?" },
         { mood: 'serious', text: 'nope.' },
       ],
-      suffocate: { create: suffocateAttack },
+      suffocate: { create: () => suffocateAttack() },
+      suffocateLethal: { create: () => suffocateAttack(true) },
+
+      // Said at the start of the fight when the save file was edited by hand (see save.js).
+      // Then the walls close in on you, same as the fake Spare.
+      tampered: [
+        { mood: 'closed', text: '...' },
+        { mood: 'closed', text: "your save doesn't\nlook right to\nme..." },
+        { mood: 'empty', text: 'dirty hacker.' },
+      ],
       refused: [
         { mood: 'serious', text: 'you chose\nnot to spare\nme, huh?' },
         joke('serious', 'so...', "guess i'll\nkeep you\non your toes.\nor, well...\nyour soul."),

@@ -9,6 +9,7 @@
   const LIST_SIZE = 24;
   const PAGE_LINGER = 1.7; // seconds before a multi-page line moves on by itself
   const LEAVE_DELAY = 1.4;
+const SLAM_DELAY = 1.8; // how long he stares at a hacker before the stand closes
 
   const MAIN_ROWS = ['Buy', 'Talk', 'Exit'];
   const CONFIRM_ROWS = ['Yes', 'No'];
@@ -41,7 +42,13 @@
       this.leaveTimer = 0;
       this.talkBag = SS.createBag(SS.Enemies.sans.dialogue);
 
-      this.say(Save.sansDone ? Items.afterSans : Items.greeting);
+      if (Save.tampered) {
+        // Somebody edited the save: no shopping, he just closes the stand.
+        this.state = 'closed';
+        this.say(Items.tampered);
+      } else {
+        this.say(Save.sansDone ? Items.afterSans : Items.greeting);
+      }
     }
 
     // ----------------------------------------------------------------- speech
@@ -56,6 +63,8 @@
     updateSpeech(dt) {
       this.speech.update(dt);
       this.sans.talking = this.speech.typing;
+      const moods = this.speechLine && this.speechLine.moods;
+      if (moods && moods[this.speech.pageIndex]) this.sans.mood = moods[this.speech.pageIndex];
       if (this.speech.typing) return;
       if (this.speech.pageIndex < this.speech.pages.length - 1) {
         this.pageTimer += dt;
@@ -81,6 +90,7 @@
         case 'buy': this.updateBuy(); break;
         case 'confirm': this.updateConfirm(); break;
         case 'leaving': this.updateLeaving(dt); break;
+        case 'closed': this.updateClosed(dt); break;
         default: break;
       }
     }
@@ -169,6 +179,13 @@
       if (this.leaveTimer >= LEAVE_DELAY) this.onExit();
     }
 
+    // Nothing to do for the player: he says his piece and the stand is gone.
+    updateClosed(dt) {
+      if (!this.speechDone()) return;
+      this.leaveTimer += dt;
+      if (this.leaveTimer >= SLAM_DELAY) this.onExit();
+    }
+
     // ------------------------------------------------------------------- draw
 
     text(ctx, text, x, y, size = CFG.FONT_SIZE, color = '#fff', align = 'left') {
@@ -191,6 +208,10 @@
       ctx.textAlign = 'left';
 
       this.sans.draw(ctx);
+      if (this.state === 'closed') {
+        this.drawBubble(ctx);
+        return;
+      }
       this.drawBox(ctx);
 
       if (this.state === 'main' || this.state === 'leaving') this.drawRows(ctx, MAIN_ROWS, this.index, this.state === 'main');

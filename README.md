@@ -36,6 +36,14 @@ The save (gold, inventory, "Sans left you here" flag) is `save.json` in the app'
 In a plain browser it falls back to localStorage, so `index.html` still works on its own.
 F11 toggles fullscreen.
 
+Save check: next to `save.json` the app writes a hidden `.something_you_cannot_understand.json` with an
+HMAC of the save (`electron/savefile.js`). If the save was edited by hand (or the signature file was
+removed or changed), Sans closes the shop on you, and the game remembers it (`tampered` in the save).
+Flowey punishes hackers too: three lines, his long laugh, then a ring of pellets with no gap in a tiny box.
+In the Sans fight a hacker gets no intro and no music: the same three lines, then the walls close in and there is no way out.
+Deleting the whole save is fine: that is just a fresh start. Saves from v0.1.0 are accepted once.
+The key lives inside the app, so this stops casual editing, not someone reading the source code.
+
 ## Sans' shop
 Menu -> Shop. You start with an empty inventory and 0 G. Winning against Flowey pays 50 G
 (`reward` in `src/enemies/flowey.js`). Items and jokes live in `src/items.js` (prices are in tenths

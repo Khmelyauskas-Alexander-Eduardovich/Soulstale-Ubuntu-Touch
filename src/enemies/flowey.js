@@ -74,7 +74,9 @@
   }
 
   // A ring of pellets closes in around the soul. Escape through the gap.
-  function ringAttack({ count = 16, closeSpeed = 55, rings = 3, interval = 2.4, damage = 3 } = {}) {
+  // With `sealed` the ring has no gap, the box is tiny and one touch kills: the punishment for
+  // editing the save file (see `tamper` in the data below).
+  function ringAttack({ count = 16, closeSpeed = 55, rings = 3, interval = 2.4, damage = 3, sealed = false } = {}) {
     const START_RADIUS = 110;
     let timer = 0.6;
     let spawned = 0;
@@ -92,7 +94,7 @@
       const gapAngle = baseAngle + SS.rand(-0.6, 0.6);
       const step = (Math.PI * 2) / count;
 
-      for (let i = 2; i < count - 1; i++) { // pellets 0, 1 and count-1 are the gap
+      for (let i = sealed ? 0 : 2; i < (sealed ? count : count - 1); i++) { // pellets 0, 1 and count-1 are the gap
         const angle = gapAngle + step * i;
         api.spawn(new Pellet({
           x: cx + Math.cos(angle) * START_RADIUS,
@@ -110,7 +112,7 @@
     }
 
     return {
-      box: SS.bulletBox(150, 150),
+      box: sealed ? SS.bulletBox(100, 100) : SS.bulletBox(150, 150),
       duration: 0.6 + (rings - 1) * interval + START_RADIUS / closeSpeed + 0.6,
       update(dt, api) {
         timer -= dt;
@@ -351,6 +353,16 @@
       { mood: 'pissed', text: 'Why won\'t you\njust DIE?!' },
       { mood: 'grin', text: 'Hee hee hee...\nYou can\'t win.' },
     ],
+
+    // Said when the save file was edited by hand: he laughs, then a ring with no gap closes in.
+    tamper: {
+      lines: [
+        { mood: 'grin', text: 'Hee hee hee...' },
+        { mood: 'evil', text: 'Did you really\nthink I wouldn\'t\nnotice you\nmessing with\nthe SAVE file?' },
+        { mood: 'evil', text: 'You were\nmistaken.' },
+      ],
+      entry: { create: () => ringAttack({ count: 40, closeSpeed: 55, rings: 2, interval: 1.6, damage: 99, sealed: true }) },
+    },
 
     attacks: [
       { create: () => spreadAttack() },

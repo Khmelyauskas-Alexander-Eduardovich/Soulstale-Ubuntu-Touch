@@ -76,6 +76,14 @@
   // Said every time you enter after Sans left you behind.
   const afterSans = line('closed', "you look like\nsomeone who's\nseen a\nbeautiful\nview.", "heh.\ntold you to\nenjoy it.");
 
+  // Said when the save file was edited by hand. Then he shuts the stand, with nothing more to say.
+  // `moods` sets his face page by page ("empty" is the face with no pupils).
+  const tampered = {
+    mood: 'closed',
+    moods: ['closed', 'closed', 'empty'],
+    text: ['...', "your save doesn't\nlook right to\nme...", 'dirty hacker.'],
+  };
+
   const goodbye = line('wink', 'see ya.\ni will be\nright here.\nlazy as\nalways.');
 
   SS.Items = {
@@ -84,6 +92,7 @@
     inventoryFull,
     greeting,
     afterSans,
+    tampered,
     goodbye,
     byId: (id) => LIST.find((item) => item.id === id) || null,
   };

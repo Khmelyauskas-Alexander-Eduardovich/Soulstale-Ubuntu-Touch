@@ -100,11 +100,57 @@
       this.soul.invincible = 0;
       this.soul.setMode('red');
 
+      // A hand-edited save gets no intro and no music: Sans just deals with the hacker.
+      if (this.caughtHacker()) {
+        Audio.stopMusic();
+        this.startTamperedFight();
+        return;
+      }
+
       const music = this.encounter.music || this.enemies[0].def.music;
       if (music) Audio.playMusic(music);
       else Audio.stopMusic();
 
       this.startText(this.encounter.intro || this.enemies[0].def.intro, () => this.enterMenu());
+    }
+
+    // Flowey: his words, a long laugh, then the ring with no gap.
+    startTamperedLaugh(enemy) {
+      const { lines, entry } = enemy.def.tamper;
+      this.sayLines(enemy, lines, () => {
+        enemy.mood = 'laugh';
+        enemy.laughing = true;
+        Audio.floweyLaugh();
+        this.laughTimer = 0;
+        this.state = 'tamperLaugh';
+        this.plan = [{ enemy, entry }];
+      });
+    }
+
+    updateTamperLaugh(dt) {
+      this.laughTimer += dt;
+      if (this.laughTimer < LAUGH_TIME) return;
+      this.enemies[0].laughing = false;
+      this.startAttack();
+    }
+
+    caughtHacker() {
+      const def = this.enemies[0].def;
+      return Boolean((def.tamper || (this.story && this.story.tampered)) && SS.Save.tampered);
+    }
+
+    // Same as the fake Spare: his words, then the bone walls close in.
+    startTamperedFight() {
+      const first = this.enemies[0];
+      if (first.def.tamper) {
+        this.startTamperedLaugh(first);
+        return;
+      }
+      const sans = this.enemies[0];
+      this.sayLines(sans, this.story.tampered, () => {
+        this.plan = [{ enemy: sans, entry: this.story.suffocateLethal }];
+        this.startAttack();
+      });
     }
 
     flavorSource() {
@@ -488,6 +534,7 @@
         case 'strike': this.updateStrike(dt); break;
         case 'talk': this.updateTalk(dt); break;
         case 'revive': this.updateRevive(dt); break;
+        case 'tamperLaugh': this.updateTamperLaugh(dt); break;
         case 'attack': this.updateAttack(dt); break;
         case 'boxReturn': this.updateBoxReturn(); break;
         case 'defeat': this.updateDefeat(dt); break;

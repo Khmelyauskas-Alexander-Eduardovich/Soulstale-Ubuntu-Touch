@@ -1,27 +1,31 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
-const fs = require('fs');
 const path = require('path');
 
-const SAVE_FILE = () => path.join(app.getPath('userData'), 'save.json');
+const { createSaveFile } = require('./savefile');
+
+// Signs the save so the game can tell when someone edited it by hand (see savefile.js).
+const SAVE_SECRET = '4915441da6f5ffbf9905358d425905b51ddbaf1528195473';
+
+let saveFile = null;
+const getSaveFile = () => {
+  if (!saveFile) saveFile = createSaveFile(app.getPath('userData'), SAVE_SECRET);
+  return saveFile;
+};
 
 // ---- save file (the game reads it once at start and writes it after every change)
 
 ipcMain.on('save:load', (event) => {
   try {
-    event.returnValue = fs.readFileSync(SAVE_FILE(), 'utf8');
+    event.returnValue = getSaveFile().load();
   } catch (e) {
-    event.returnValue = null; // no save yet
+    event.returnValue = { text: null, status: 'new' };
   }
 });
 
 ipcMain.on('save:write', (event, text) => {
   if (typeof text !== 'string') return;
   try {
-    // Write to a temp file first so a crash cannot leave a half-written save.
-    const tmp = `${SAVE_FILE()}.tmp`;
-    fs.mkdirSync(path.dirname(tmp), { recursive: true });
-    fs.writeFileSync(tmp, text, 'utf8');
-    fs.renameSync(tmp, SAVE_FILE());
+    getSaveFile().write(text);
   } catch (e) {
     console.error('Could not save:', e);
   }

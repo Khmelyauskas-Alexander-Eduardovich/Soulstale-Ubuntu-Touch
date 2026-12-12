@@ -22,10 +22,7 @@
       lv: 20,
       maxHp: 99,
       atk: 10,
-      items: [
-        { name: 'Monster Candy', heal: 10 },
-        { name: 'Monster Candy', heal: 10 },
-      ],
+      // The inventory lives in the save file (SS.Save); it starts empty.
     },
 
     SOUL: { speed: 120, size: 16, hitRadius: 4 },

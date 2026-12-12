@@ -5,7 +5,7 @@
 
   const LOGO = { centerX: CFG.WIDTH / 2, top: 30, maxW: 440, maxH: 150 };
   const LIST_TOP = 255;
-  const ROW_HEIGHT = 52;
+  const ROW_HEIGHT = 44;
   const OPTION_SIZE = 36;
 
   const CREDITS = [
@@ -25,12 +25,14 @@
   ];
 
   class Menu {
-    constructor({ onPlay }) {
+    constructor({ onPlay, onShop }) {
       this.onPlay = onPlay;
+      this.onShop = onShop;
       this.stack = [{ id: 'main', index: 0 }];
       this.screens = {
         main: () => [
           { label: 'Play', go: 'play' },
+          { label: 'Shop', run: () => this.onShop() },
           { label: 'Options', go: 'options' },
           { label: 'Exit', run: () => this.exitGame() },
         ],
@@ -62,6 +64,11 @@
     }
 
     exitGame() {
+      // The desktop app can quit by itself.
+      if (window.soulstaleNative && window.soulstaleNative.quit) {
+        window.soulstaleNative.quit();
+        return;
+      }
       // Browsers only allow closing tabs the script opened, so fall back to a goodbye screen.
       window.close();
       this.push('bye');
@@ -161,6 +168,11 @@
       });
 
       this.text(ctx, '[Z] Confirm    [X] Back', CFG.WIDTH / 2, 448, 18, '#666');
+      if (screen.id === 'main') {
+        ctx.textAlign = 'right';
+        this.text(ctx, `${SS.formatGold(SS.Save.gold)} G`, CFG.WIDTH - 20, 20, 22, '#ff0');
+        ctx.textAlign = 'center';
+      }
     }
 
     drawCredits(ctx) {

@@ -420,6 +420,7 @@
       ],
     },
 
-    winText: ['* YOU WON!\n* You earned 0 EXP and 0 G.'],
+    reward: 50, // gold for winning
+    winText: ['* YOU WON!\n* You earned 0 EXP and {gold} G.'],
   };
 })(window.SS = window.SS || {});

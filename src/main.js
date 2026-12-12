@@ -31,8 +31,14 @@
 
     function showMenu() {
       SS.Audio.stopMusic();
-      scene = new SS.Menu({ onPlay: startBattle });
+      scene = new SS.Menu({ onPlay: startBattle, onShop: startShop });
       SS.scene = scene; // handy for debugging in the console
+    }
+
+    function startShop() {
+      SS.Audio.stopMusic();
+      scene = new SS.Shop({ onExit: showMenu });
+      SS.scene = scene;
     }
 
     function startBattle(encounter) {

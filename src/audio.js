@@ -20,6 +20,7 @@
     heal: { files: ['heal'], volume: 0.7 },
     heartBreak: { files: ['heart_break'], volume: 0.8 },
     shatter: { files: ['shatter'], volume: 0.8 },
+    trombone: { files: ['trombone'], volume: 0.8 },
   };
 
   const CREEPY_MOODS = ['evil', 'grin'];
@@ -87,5 +88,6 @@
     heal: () => play('heal'),
     heartBreak: () => play('heartBreak'),
     shatter: () => play('shatter'),
+    trombone: () => play('trombone'),
   };
 })(window.SS = window.SS || {});

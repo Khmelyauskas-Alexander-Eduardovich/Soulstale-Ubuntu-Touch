@@ -8,6 +8,7 @@
   const STRIKE_HIT_TIME = STRIKE_FRAME_TIME * STRIKE_FRAMES;
   const STRIKE_TOTAL_TIME = 1.7;
   const TALK_LINGER = 1.2;
+  const LIST_ROWS = 3; // rows of a list that fit in the box
   const DAMAGE_DIGIT_WIDTH = 36;
   const HP_BAR_WIDTH = 100;
   const RISE_LAST_FRAME = 8;
@@ -51,7 +52,12 @@
       const base = CFG.PLAYER;
       this.krTimer = 0;
       this.turns = 0;
-      this.player = { ...base, hp: base.maxHp, kr: 0, items: base.items.map((item) => ({ ...item })) };
+      // The inventory comes from the save file: it starts empty, you buy food at Sans' stand.
+      const items = SS.Save.inventory.map((id) => {
+        const { name, heal } = SS.Items.byId(id);
+        return { id, name, heal };
+      });
+      this.player = { ...base, hp: base.maxHp, kr: 0, items };
       this.enemies = this.encounter.enemies.map((entry) => new SS.Enemy(entry));
 
       this.box = { ...CFG.MENU_BOX };
@@ -191,7 +197,7 @@
 
     openList(entries, onCancel = () => this.enterMenu()) {
       this.state = 'list';
-      this.list = { entries, index: 0, onCancel };
+      this.list = { entries, index: 0, top: 0, onCancel };
       this.textBox.clear();
     }
 
@@ -429,6 +435,7 @@
       if (sans.pos.x < CFG.WIDTH + 120) return;
       sans.defeated = true;
       this.stage = 'trapped';
+      SS.Save.finishSans(); // he left you here: the game remembers it
       this.enterMenu();
     }
 
@@ -612,6 +619,7 @@
         case 'item': {
           const entries = this.itemEntries();
           if (entries.length > 0) this.openList(entries);
+          else this.startText(['* Your inventory is empty.\n* Sans sells food at his stand.'], () => this.enterMenu());
           break;
         }
         case 'mercy': this.openList(this.mercyEntries()); break;
@@ -654,6 +662,7 @@
 
     useItem(index) {
       const item = this.player.items.splice(index, 1)[0];
+      SS.Save.removeItemAt(index);
       const before = this.player.hp;
       this.player.kr = 0; // food cures the poison
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + item.heal);
@@ -673,7 +682,11 @@
         Audio.move();
       }
 
-      this.soul.place(this.box.x + 40, this.box.y + 18 + CFG.LINE_HEIGHT * list.index + 14);
+      // Long lists (a full inventory) scroll.
+      if (list.index < list.top) list.top = list.index;
+      if (list.index >= list.top + LIST_ROWS) list.top = list.index - LIST_ROWS + 1;
+
+      this.soul.place(this.box.x + 40, this.box.y + 18 + CFG.LINE_HEIGHT * (list.index - list.top) + 14);
 
       if (Input.pressed('cancel')) {
         list.onCancel();
@@ -983,7 +996,11 @@
       if (d.time >= (this.living().length > 0 ? 1.5 : 0.2)) {
         for (const enemy of this.living()) enemy.alpha = 0;
         Audio.stopMusic();
-        const winText = this.encounter.winText || this.enemies[0].def.winText;
+        // Gold goes straight into the save file.
+        const reward = this.encounter.reward ?? this.enemies[0].def.reward ?? 0;
+        if (reward > 0) SS.Save.addGold(reward * 10);
+        const winText = (this.encounter.winText || this.enemies[0].def.winText)
+          .map((page) => page.replace('{gold}', String(reward)));
         this.startText(winText, () => { this.state = 'won'; });
       }
     }
@@ -1140,6 +1157,24 @@
       });
     }
 
+    // Little triangles on the right edge of the box when the list goes on above or below.
+    drawScrollArrows(top, total) {
+      const ctx = this.ctx;
+      const b = this.box;
+      const x = b.x + b.w - 30;
+      ctx.fillStyle = '#fff';
+      if (top > 0) {
+        ctx.beginPath();
+        ctx.moveTo(x, b.y + 20); ctx.lineTo(x + 16, b.y + 20); ctx.lineTo(x + 8, b.y + 10);
+        ctx.fill();
+      }
+      if (top + LIST_ROWS < total) {
+        ctx.beginPath();
+        ctx.moveTo(x, b.y + b.h - 20); ctx.lineTo(x + 16, b.y + b.h - 20); ctx.lineTo(x + 8, b.y + b.h - 10);
+        ctx.fill();
+      }
+    }
+
     bubbleVisible() {
       if (!this.speaker) return false;
       if (this.state === 'talk') return true;
@@ -1204,11 +1239,13 @@
       const textY = b.y + 18;
 
       if (this.state === 'list') {
-        this.list.entries.forEach((entry, i) => {
-          const y = textY + i * CFG.LINE_HEIGHT;
+        const { entries, top } = this.list;
+        entries.slice(top, top + LIST_ROWS).forEach((entry, row) => {
+          const y = textY + row * CFG.LINE_HEIGHT;
           this.drawText(`* ${entry.label}`, b.x + 62, y, entry.highlight ? '#ff0' : '#fff');
           if (entry.hpEnemy) this.drawListHpBar(b.x + 280, y + 6, entry.hpEnemy);
         });
+        this.drawScrollArrows(top, entries.length);
       } else if (this.state === 'target') {
         this.drawTarget();
       } else if (this.state === 'strike' && this.target) {

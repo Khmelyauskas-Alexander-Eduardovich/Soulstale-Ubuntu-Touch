@@ -28,9 +28,15 @@
       this.laughing = false;
       this.revived = false;
       this.defeated = false;
-      this.tired = false; // worn out: can be spared (see `tiredAfter` in the enemy data)
+      this.asleep = false;
+      this.leaving = false; // walking off the screen
       this.pose = null; // { name, time }: attack animation some enemies have
       this.makeBags();
+    }
+
+    // Acts can change with the story (a sleeping enemy has different ones).
+    currentActs() {
+      return (this.asleep && this.def.story && this.def.story.asleepActs) || this.stats.acts;
     }
 
     get killable() {

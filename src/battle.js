@@ -16,6 +16,8 @@
   const REVIVE_UNDERGROUND_TIME = 0.6;
   const REVIVE_PAUSE_TIME = 0.7;
   const LAUGH_TIME = 3.6;
+  const LEAVE_SPEED = 80; // px/s: how fast an enemy walks off the screen
+  const MENU_HIT_WARNING = 0.6;
 
   function roundedRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -74,6 +76,20 @@
       this.defeat = null;
       this.reviveFromHp = 0;
 
+      // Scripted story of the fight (see `story` in the enemy data). It moves through the stages
+      // normal > flurry > flurryDone > lastTurn > asleep > leaving > trapped.
+      this.story = this.enemies[0].def.story || null;
+      this.stage = 'normal';
+      this.offering = false; // the fake Spare is on offer this turn
+      this.offerDone = false;
+      this.lastAction = null;
+      this.afterSpeech = null;
+      this.menuHitTimer = 0;
+      this.menuWarn = null;
+      this.menuMoveTimer = 0;
+      this.prevSoul = null;
+      this.escWarning = 0;
+
       this.soul.visible = false;
       this.soul.invincible = 0;
       this.soul.setMode('red');
@@ -86,8 +102,6 @@
     }
 
     flavorSource() {
-      const tired = this.enemies.find((e) => e.alive && e.tired && e.def.tiredFlavor);
-      if (tired) return tired.def.tiredFlavor;
       return this.encounter.flavor || this.enemies[0].stats.flavor;
     }
 
@@ -152,7 +166,27 @@
       this.state = 'menu';
       this.soul.visible = true;
       this.soul.invincible = 0;
-      this.textBox.show(this.wrapPages(this.flavorBag.next()), { onChar: Audio.textBlip });
+      this.menuHitTimer = SS.rand(2.2, 3.6);
+      this.menuWarn = null;
+      this.hazards = [];
+      for (const enemy of this.living()) enemy.mood = enemy.asleep ? 'sleepy' : enemy.stats.idleMood;
+      this.textBox.show(this.wrapPages(this.menuFlavor()), { onChar: Audio.textBlip });
+    }
+
+    // What the narrator says in the menu; some story stages have their own texts.
+    menuFlavor() {
+      const story = this.story;
+      const pick = (list) => list[SS.randInt(0, list.length - 1)];
+      if (story) {
+        if (this.stage === 'lastTurn') return pick(story.lastTurnFlavor);
+        if (this.stage === 'asleep') return pick(story.asleepFlavor);
+        if (this.stage === 'trapped') return pick(story.trappedFlavor);
+        if (this.stage === 'normal' && !this.offerDone && this.turns === story.fakeSpareTurn) {
+          this.offering = true;
+          return pick(story.offerFlavor);
+        }
+      }
+      return this.flavorBag.next();
     }
 
     openList(entries, onCancel = () => this.enterMenu()) {
@@ -188,7 +222,9 @@
 
     startStrike(damage) {
       this.state = 'strike';
+      this.lastAction = 'fight';
       const enemy = this.targetEnemy;
+      enemy.asleep = false; // a sleeping enemy wakes up to dodge
       // Some enemies always dodge: the slash plays, but it can never hurt them.
       if (enemy.def.dodgesAll) {
         this.strike = { time: 0, damage: 0, slash: true, dodging: false, applied: false };
@@ -272,15 +308,24 @@
       this.soul.setMode('red');
       this.turns++;
       for (const enemy of this.living()) {
-        // Some enemies wear out after a number of turns and can then be spared.
-        if (enemy.def.tiredAfter && this.turns >= enemy.def.tiredAfter && !enemy.tired) {
-          enemy.tired = true;
-          this.makeFlavorBag();
-        }
-        enemy.mood = enemy.tired ? 'sleepy' : enemy.stats.idleMood;
+        enemy.mood = enemy.stats.idleMood;
         enemy.pose = null;
       }
       this.boxTarget = { ...CFG.MENU_BOX };
+
+      const story = this.story;
+      if (story && this.stage === 'flurry') {
+        this.stage = 'flurryDone';
+      } else if (story && this.stage === 'normal' && this.turns === story.tiredTurn) {
+        // The enemy has had enough: one last flurry, then it falls asleep.
+        this.stage = 'flurry';
+        const sans = this.enemies[0];
+        this.sayLines(sans, story.flurryIntro, () => {
+          this.plan = [{ enemy: sans, entry: story.flurry }];
+          this.startAttack();
+        });
+        return;
+      }
       this.state = 'boxReturn';
     }
 
@@ -318,12 +363,73 @@
       this.showDefeatLine();
     }
 
-    // Sparing a worn-out enemy: it says its piece and leaves, which ends the fight.
-    startSpare(enemy) {
-      this.state = 'defeat';
+    // The enemy speaks a list of lines, then `then` runs.
+    sayLines(enemy, lines, then) {
+      this.state = 'talk';
       this.soul.visible = false;
-      this.defeat = { enemy, phase: 'speak', lines: enemy.def.spare.lines, line: 0, time: 0, finale: false };
-      this.showDefeatLine();
+      this.speech = { queue: lines.map((line) => ({ enemy, line })), index: 0 };
+      this.afterSpeech = then;
+      this.showSpeech(enemy, lines[0]);
+    }
+
+    // Every player action ends here. The story can step in before the enemy's turn.
+    afterPlayerAction() {
+      const wasFight = this.lastAction === 'fight';
+      this.lastAction = null;
+      const story = this.story;
+      const sans = this.enemies[0];
+
+      if (story) {
+        if (this.stage === 'lastTurn') {
+          this.sayLines(sans, story.nap, () => {
+            sans.asleep = true;
+            this.stage = 'asleep';
+            this.enterMenu();
+          });
+          return;
+        }
+        if (this.stage === 'asleep' && wasFight) {
+          this.stage = 'leaving';
+          this.sayLines(sans, story.wake, () => {
+            Audio.stopMusic();
+            sans.leaving = true;
+            this.state = 'leaving';
+          });
+          return;
+        }
+        if (this.stage === 'asleep' || this.stage === 'trapped') {
+          this.enterMenu();
+          return;
+        }
+        if (this.offering) {
+          // The player did not take the bait.
+          this.offering = false;
+          this.offerDone = true;
+          this.sayLines(sans, story.refused, () => this.startEnemyTurn());
+          return;
+        }
+      }
+      this.startEnemyTurn();
+    }
+
+    // The tempting Spare was a trap: he smothers you in bones.
+    startFakeSpare() {
+      const sans = this.enemies[0];
+      this.offering = false;
+      this.offerDone = true;
+      this.sayLines(sans, this.story.fakeSpare, () => {
+        this.plan = [{ enemy: sans, entry: this.story.suffocate }];
+        this.startAttack();
+      });
+    }
+
+    updateLeaving(dt) {
+      const sans = this.enemies[0];
+      sans.pos.x += LEAVE_SPEED * dt;
+      if (sans.pos.x < CFG.WIDTH + 120) return;
+      sans.defeated = true;
+      this.stage = 'trapped';
+      this.enterMenu();
     }
 
     // Defeat lines belong to the fallen enemy; finale lines name who says them.
@@ -348,10 +454,15 @@
     // ----------------------------------------------------------------- update
 
     update(dt) {
-      if (Input.pressed('back') && this.onExit) {
-        this.onExit();
-        return;
+      if (Input.pressed('back')) {
+        if (this.stage === 'trapped') {
+          this.escWarning = 3; // there is no way out
+        } else if (this.onExit) {
+          this.onExit();
+          return;
+        }
       }
+      if (this.escWarning > 0) this.escWarning -= dt;
 
       this.updateBox(dt);
       for (const enemy of this.enemies) enemy.update(dt);
@@ -375,8 +486,73 @@
         case 'defeat': this.updateDefeat(dt); break;
         case 'won': if (Input.pressed('confirm')) this.leave(); break;
         case 'dead': this.updateDeath(dt); break;
+        case 'leaving': this.updateLeaving(dt); break;
         default: break;
       }
+      this.updateMenuAttacks(dt);
+    }
+
+    // ------------------------------------------------------ attacks in the menu
+
+    // While you pick a command the enemy keeps attacking, like in the game: a column of bones
+    // flashes under your soul and then shoots up. Blue ones only hurt if you move.
+    menuAttacksActive() {
+      const def = this.enemies[0].def;
+      return Boolean(def.menuAttack) && this.stage === 'normal' && this.turns >= 1
+        && (this.state === 'menu' || this.state === 'list');
+    }
+
+    updateMenuAttacks(dt) {
+      if (!this.menuAttacksActive()) {
+        if (this.state !== 'attack') {
+          this.hazards = [];
+          this.menuWarn = null;
+        }
+        return;
+      }
+
+      const soul = this.soul;
+      // The soul "moves" for a moment after you change the selection.
+      const prev = this.prevSoul;
+      if (prev && Math.abs(soul.x - prev.x) + Math.abs(soul.y - prev.y) > 0.5) this.menuMoveTimer = 0.25;
+      this.prevSoul = { x: soul.x, y: soul.y };
+      this.menuMoveTimer = Math.max(0, this.menuMoveTimer - dt);
+      soul.moving = this.menuMoveTimer > 0;
+      if (soul.invincible > 0) soul.invincible = Math.max(0, soul.invincible - dt);
+
+      if (this.menuWarn) {
+        this.menuWarn.time += dt;
+        if (this.menuWarn.time >= MENU_HIT_WARNING) this.eruptMenuBones();
+      } else {
+        this.menuHitTimer -= dt;
+        if (this.menuHitTimer <= 0) {
+          this.menuWarn = { time: 0, x: soul.x, list: this.state === 'list', blue: Math.random() < 0.35 };
+          this.menuHitTimer = SS.rand(3, 5);
+          Audio.boneWarn();
+        }
+      }
+
+      this.updateHazards(dt);
+    }
+
+    menuHitArea(warn) {
+      const b = this.box;
+      return warn.list
+        ? { clip: { x: b.x, y: b.y, w: b.w, h: b.h }, bottom: b.y + b.h, peak: b.h - 8 }
+        : { clip: { x: 0, y: 0, w: CFG.WIDTH, h: CFG.HEIGHT }, bottom: CFG.HEIGHT, peak: 90 };
+    }
+
+    eruptMenuBones() {
+      const warn = this.menuWarn;
+      const { clip, bottom, peak } = this.menuHitArea(warn);
+      for (const dx of [-10, 0, 10]) {
+        this.hazards.push(SS.eruptingBone({
+          wall: 'down', base: bottom, along: warn.x + dx, peak, damage: 1, karma: 5, iframes: 0.5, blue: warn.blue, clip,
+        }));
+      }
+      this.menuWarn = null;
+      Audio.impact();
+      this.shake(2, 0.15);
     }
 
     boxSettled() {
@@ -426,6 +602,10 @@
       if (!Input.pressed('confirm')) return;
 
       Audio.select();
+      if (this.stage === 'trapped' && button.id !== 'item') {
+        this.trappedAction(button.id);
+        return;
+      }
       switch (button.id) {
         case 'fight': this.openEnemyList(true, (enemy) => this.startTarget(enemy)); break;
         case 'act': this.openActList(); break;
@@ -439,10 +619,16 @@
       }
     }
 
+    // After the enemy has left there is nobody to fight, talk to or spare.
+    trappedAction(id) {
+      const text = this.story.trapped[id];
+      this.startText([text], () => this.afterPlayerAction());
+    }
+
     actEntries(enemy) {
-      return enemy.stats.acts.map((act) => ({
+      return enemy.currentActs().map((act) => ({
         label: act.name,
-        select: () => this.startText(act.text, () => this.startEnemyTurn()),
+        select: () => this.startText(act.text, () => this.afterPlayerAction()),
       }));
     }
 
@@ -455,13 +641,14 @@
 
     mercyEntries() {
       const mercy = this.encounter.mercy || this.enemies[0].def.mercy;
-      const tired = this.living().find((e) => e.tired && e.def.spare);
-      const spare = tired
-        ? { label: 'Spare', highlight: true, select: () => this.startSpare(tired) }
-        : { label: 'Spare', select: () => this.startText(mercy.spare, () => this.startEnemyTurn()) };
+      const sparing = this.stage === 'asleep' ? this.story.asleepSpare : mercy.spare;
+      // The Spare that looks like the way out is a trap (see `story`).
+      const spare = this.offering
+        ? { label: 'Spare', highlight: true, select: () => this.startFakeSpare() }
+        : { label: 'Spare', select: () => this.startText(sparing, () => this.afterPlayerAction()) };
       return [
         spare,
-        { label: 'Flee', select: () => this.startText(mercy.flee, () => this.startEnemyTurn()) },
+        { label: 'Flee', select: () => this.startText(mercy.flee, () => this.afterPlayerAction()) },
       ];
     }
 
@@ -475,7 +662,7 @@
       const result = this.player.hp === this.player.maxHp
         ? '* Your HP was maxed out.'
         : `* You recovered ${this.player.hp - before} HP!`;
-      this.startText([`* You ate the ${item.name}.\n${result}`], () => this.startEnemyTurn());
+      this.startText([`* You ate the ${item.name}.\n${result}`], () => this.afterPlayerAction());
     }
 
     updateList() {
@@ -539,7 +726,7 @@
       if (s.time >= STRIKE_TOTAL_TIME) {
         this.strike = null;
         if (s.dodging) this.startRevive(e);
-        else if (e.hp > 0 || !e.killable) this.startEnemyTurn();
+        else if (e.hp > 0 || !e.killable) this.afterPlayerAction();
         else this.startDefeat(e);
       }
     }
@@ -598,7 +785,13 @@
       if (!this.updateSpeech(dt)) return;
       const sp = this.speech;
       sp.index++;
-      if (sp.index < sp.queue.length) this.showSpeech(sp.queue[sp.index].enemy, sp.queue[sp.index].line);
+      if (sp.index < sp.queue.length) {
+        this.showSpeech(sp.queue[sp.index].enemy, sp.queue[sp.index].line);
+        return;
+      }
+      const then = this.afterSpeech;
+      this.afterSpeech = null;
+      if (then) then();
       else this.startAttack();
     }
 
@@ -693,6 +886,13 @@
       };
       this.attack.update(dt, api);
 
+      this.updateHazards(dt);
+      if (this.state === 'dead') return;
+
+      if (this.attackTime >= this.attack.duration) this.endAttack();
+    }
+
+    updateHazards(dt) {
       for (const hazard of this.hazards) {
         hazard.update(dt);
         if (this.soul.invincible <= 0 && hazard.collides(this.soul)) {
@@ -701,8 +901,6 @@
         }
       }
       this.hazards = this.hazards.filter((h) => !h.dead && !h.isOffscreen());
-
-      if (this.attackTime >= this.attack.duration) this.endAttack();
     }
 
     damagePlayer(hazard) {
@@ -733,7 +931,13 @@
     }
 
     updateBoxReturn() {
-      if (this.boxSettled()) this.enterMenu();
+      if (!this.boxSettled()) return;
+      if (this.stage === 'flurryDone') {
+        this.stage = 'lastTurn';
+        this.sayLines(this.enemies[0], this.story.afterFlurry, () => this.enterMenu());
+      } else {
+        this.enterMenu();
+      }
     }
 
     // The fallen enemy's last words, then it fades away. Once the last beatable enemy is gone
@@ -846,6 +1050,7 @@
         this.attack.draw(ctx, { box: this.box, inner, soul: this.soul });
       }
       for (const hazard of this.hazards) hazard.draw(ctx, inner);
+      this.drawMenuWarning();
       if (this.bubbleVisible()) this.drawBubble();
 
       if (this.state === 'dead') {
@@ -856,6 +1061,31 @@
       ctx.restore();
 
       if (this.state === 'won') this.drawText('Press Z to return to the menu', 190, 440, '#888', 20);
+      if (this.escWarning > 0) this.drawEscWarning();
+    }
+
+    // The column of bones about to shoot up in the menu.
+    drawMenuWarning() {
+      const warn = this.menuWarn;
+      if (!warn) return;
+      const ctx = this.ctx;
+      const { bottom, peak } = this.menuHitArea(warn);
+      const flash = Math.floor(warn.time / 0.08) % 2;
+      ctx.fillStyle = `rgba(${warn.blue ? '0,162,232' : '255,60,60'},${flash ? 0.4 : 0.15})`;
+      ctx.fillRect(warn.x - 16, bottom - peak, 32, peak);
+      const mark = Assets.get(`ui/exclamation_${flash}`);
+      const w = mark.width * 0.5;
+      const h = mark.height * 0.5;
+      ctx.drawImage(mark, Math.round(warn.x - w / 2), Math.round(bottom - peak - h - 2), w, h);
+    }
+
+    drawEscWarning() {
+      const ctx = this.ctx;
+      ctx.font = `${CFG.FONT_SIZE}px ${CFG.FONT_FAMILY}`;
+      const lines = this.wrapPages(this.story.escText)[0].split('\n');
+      lines.forEach((line, i) => {
+        this.drawText(line, (CFG.WIDTH - ctx.measureText(line).width) / 2, 30 + i * 34, '#f00');
+      });
     }
 
     drawText(text, x, y, color = '#fff', size = CFG.FONT_SIZE, font = CFG.FONT_FAMILY) {

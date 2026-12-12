@@ -7,10 +7,17 @@
   const BONE_CAP_HEIGHT = 6;
   const SCREEN_MARGIN = 40;
 
-  // A vertical bone. (x, y) is the top-center; it is clipped to the fight box when drawn.
+  const BLUE = '#00a2e8';
+
+  // A bone. Vertical by default: (x, y) is its top-center and `h` its length. With `horizontal`
+  // it lies on its side: (x, y) is the left end (center height) and `h` is its length again.
+  // A blue bone only hurts a soul that moves. Bones are clipped to the fight box when drawn.
   // Same interface as Pellet: update, collides, isOffscreen, draw, dead, damage.
   class Bone {
-    constructor({ x, y, h, vx = 0, vy = 0, damage = 3, karma = 0, iframes = null, limit = null, onUpdate = null }) {
+    constructor({
+      x, y, h, vx = 0, vy = 0, damage = 3, karma = 0, iframes = null, limit = null, onUpdate = null,
+      horizontal = false, blue = false, clip = null,
+    }) {
       this.x = x;
       this.y = y;
       this.h = h;
@@ -21,6 +28,9 @@
       this.iframes = iframes; // invincibility after a hit (null = the default)
       this.limit = limit; // optional { x1, x2, y2 }: the bone dies once it leaves this range
       this.onUpdate = onUpdate;
+      this.horizontal = horizontal;
+      this.blue = blue;
+      this.clip = clip; // own clip rectangle (null = the one given to draw)
       this.age = 0;
       this.dead = false;
     }
@@ -34,9 +44,13 @@
 
     collides(soul) {
       if (this.h <= 0) return false;
+      if (this.blue && !soul.moving) return false;
       const reach = CFG.SOUL.hitRadius;
-      return Math.abs(this.x - soul.x) < BONE_SHAFT / 2 + reach
-        && soul.y + reach > this.y && soul.y - reach < this.y + this.h;
+      const half = BONE_SHAFT / 2 + reach;
+      if (this.horizontal) {
+        return Math.abs(this.y - soul.y) < half && soul.x + reach > this.x && soul.x - reach < this.x + this.h;
+      }
+      return Math.abs(this.x - soul.x) < half && soul.y + reach > this.y && soul.y - reach < this.y + this.h;
     }
 
     isOffscreen() {
@@ -47,23 +61,56 @@
 
     draw(ctx, clip) {
       if (this.h <= 0) return;
-      const x = Math.round(this.x);
-      const y = Math.round(this.y);
+      const box = this.clip || clip;
       const h = Math.round(this.h);
-      const top = Assets.get('bones/cap_top');
-      const bottom = Assets.get('bones/cap_bottom');
+      const color = this.blue ? BLUE : '#fff';
+      const top = this.blue ? Assets.tinted('bones/cap_top', BLUE) : Assets.get('bones/cap_top');
+      const bottom = this.blue ? Assets.tinted('bones/cap_bottom', BLUE) : Assets.get('bones/cap_bottom');
 
       ctx.save();
       ctx.beginPath();
-      ctx.rect(clip.x, clip.y, clip.w, clip.h);
+      ctx.rect(box.x, box.y, box.w, box.h);
       ctx.clip();
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(x - BONE_SHAFT / 2, y + BONE_CAP_HEIGHT, BONE_SHAFT, Math.max(0, h - BONE_CAP_HEIGHT * 2));
-      ctx.drawImage(top, x - top.width / 2, y);
-      ctx.drawImage(bottom, x - bottom.width / 2, y + h - bottom.height);
+      ctx.translate(Math.round(this.x), Math.round(this.y));
+      // A horizontal bone is a vertical one turned on its side.
+      if (this.horizontal) ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = color;
+      ctx.fillRect(-BONE_SHAFT / 2, BONE_CAP_HEIGHT, BONE_SHAFT, Math.max(0, h - BONE_CAP_HEIGHT * 2));
+      ctx.drawImage(top, -top.width / 2, 0);
+      ctx.drawImage(bottom, -bottom.width / 2, h - bottom.height);
       ctx.restore();
     }
   }
+
+  const ERUPT_EXTRA = 12; // part of an erupting bone that stays hidden inside its wall
+
+  // A bone that shoots out of a wall, holds, and sinks back. `wall` is the side it comes from
+  // ('down' = the floor, ...), `base` the coordinate of that wall (y for floor/ceiling, x for
+  // the sides), `along` where on the wall it appears and `peak` how far it sticks out.
+  SS.eruptingBone = function ({ wall, base, along, peak, rise = 0.08, hold = 0.3, sink = 0.18, ...rest }) {
+    const horizontal = wall === 'left' || wall === 'right';
+    const bone = new Bone({
+      x: horizontal ? base : along,
+      y: horizontal ? along : base,
+      h: ERUPT_EXTRA,
+      horizontal,
+      ...rest,
+      onUpdate(b) {
+        const t = b.age;
+        let out = 0;
+        if (t < rise) out = peak * (t / rise);
+        else if (t < rise + hold) out = peak;
+        else if (t < rise + hold + sink) out = peak * (1 - (t - rise - hold) / sink);
+        else b.dead = true;
+        b.h = out + ERUPT_EXTRA;
+        if (wall === 'down') b.y = base - out;
+        else if (wall === 'up') b.y = base - ERUPT_EXTRA;
+        else if (wall === 'right') b.x = base - out;
+        else b.x = base - ERUPT_EXTRA;
+      },
+    });
+    return bone;
+  };
 
   const BLASTER_SCALE = 2;
   const ARRIVE_TIME = 0.3;

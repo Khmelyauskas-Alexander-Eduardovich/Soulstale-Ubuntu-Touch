@@ -51,6 +51,7 @@
       last = now;
 
       while (accumulator >= SS.CFG.STEP) {
+        SS.Input.poll();
         scene.update(SS.CFG.STEP);
         SS.Input.endFrame();
         accumulator -= SS.CFG.STEP;

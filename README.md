@@ -14,6 +14,7 @@ Open `index.html` in a browser, or serve the folder:
 - Z / Enter: confirm
 - X / Shift: cancel / skip text
 - Esc: leave the battle and go back to the menu
+- Gamepad: d-pad / left stick to move, A confirm, B cancel, Start = Esc
 
 ## Sans fight story
 Constants live in `story` (`src/enemies/sans.js`):

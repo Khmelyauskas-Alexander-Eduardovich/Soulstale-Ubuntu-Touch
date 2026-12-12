@@ -547,7 +547,7 @@
     }
 
     // He grins as he sidesteps a hit.
-    const face = e.dodge ? FACES.wink : (e.asleep ? FACES.sleepy : (FACES[e.mood] || 0));
+    const face = e.dodge ? FACES.wink : (e.asleep ? FACES.closed : (FACES[e.mood] || 0));
     const head = Assets.get(`sans/face_${face}`);
     ctx.drawImage(
       head, Math.round(x - (head.width * S) / 2) + headDx, torsoTop - HEAD_RISE * S + headDy,
@@ -642,7 +642,7 @@
       fakeSpareTurn: 10,
       tiredTurn: 20,
 
-      offerFlavor: ['* Sans is panting. He looks tired.\n* Maybe now is a good time to spare.'],
+      offerFlavor: ['* Sans is panting.\n* Maybe it is time to spare.'],
       fakeSpare: [
         { mood: 'closed', text: '...' },
         { mood: 'normal', text: "huh.\nyou're really\ngonna spare\nme?" },

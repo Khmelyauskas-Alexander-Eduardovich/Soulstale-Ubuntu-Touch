@@ -1,0 +1,11 @@
+{
+  "id": "dummy",
+  "name": "Training Dummy",
+  "author": "swinit",
+  "version": "1.0.0",
+  "description": "The smallest possible mod: one fight against a dummy. Copy it to start your own.",
+  "scripts": ["src/main.js"],
+  "encounters": [
+    { "id": "dummy", "label": "Training Dummy" }
+  ]
+}

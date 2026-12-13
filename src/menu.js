@@ -7,6 +7,7 @@
   const LIST_TOP = 255;
   const ROW_HEIGHT = 44;
   const OPTION_SIZE = 36;
+  const MAX_ROWS = 4; // longer lists (many mods) scroll
 
   const CREDITS = [
     { text: 'CREDITS', size: 34, color: '#ff0' },
@@ -24,11 +25,16 @@
     { text: 'Soulstale by swinit', size: 30, color: '#ff0' },
   ];
 
+  const clip = (text, max = 24) => (text.length > max ? `${text.slice(0, max - 1)}...` : text);
+
   class Menu {
     constructor({ onPlay, onShop }) {
       this.onPlay = onPlay;
       this.onShop = onShop;
       this.stack = [{ id: 'main', index: 0 }];
+      this.openedMod = null;
+      this.loadingMod = false;
+      this.notice = null; // { text, color } shown at the bottom
       this.screens = {
         main: () => [
           { label: 'Play', go: 'play' },
@@ -45,10 +51,48 @@
           label: encounter.label,
           run: () => this.onPlay(encounter),
         })),
-        // Mods made by other people live in the game's `mods/` folder (nothing there yet).
-        customs: () => [{ label: 'TBA', disabled: true }],
+        // Mods made by other people, from the mods folder of the desktop app (see MODDING.md).
+        customs: () => this.customEntries(),
+        modEncounters: () => this.modEncounterEntries(),
         options: () => [{ label: 'Credits', go: 'credits' }],
       };
+    }
+
+    customEntries() {
+      if (!SS.Mods.available) {
+        return [{ label: 'Desktop app only', disabled: true, hint: 'Mods live in a folder on your computer, so they need the desktop app.' }];
+      }
+      const rows = SS.Mods.list.map((mod) => {
+        if (mod.error) return { label: clip(mod.folder), disabled: true, broken: true, hint: `Broken mod: ${mod.error}` };
+        const { manifest } = mod;
+        const hint = `${manifest.name} v${manifest.version} by ${manifest.author}`;
+        if (manifest.encounters.length === 1) {
+          return { label: clip(manifest.encounters[0].label), hint, run: () => this.startMod(mod, manifest.encounters[0].id) };
+        }
+        return { label: clip(manifest.name), hint, run: () => { this.openedMod = mod; this.push('modEncounters'); } };
+      });
+      if (rows.length === 0) rows.push({ label: 'No mods yet', disabled: true, hint: 'Put mods in the mods folder.' });
+      rows.push({ label: 'Open mods folder', run: () => SS.Mods.openFolder() });
+      return rows;
+    }
+
+    modEncounterEntries() {
+      const mod = this.openedMod;
+      return mod.manifest.encounters.map((encounter) => ({
+        label: clip(encounter.label),
+        hint: `${mod.manifest.name} by ${mod.manifest.author}`,
+        run: () => this.startMod(mod, encounter.id),
+      }));
+    }
+
+    startMod(mod, encounterId) {
+      if (this.loadingMod) return;
+      this.loadingMod = true;
+      this.notice = { text: 'Loading...', color: '#aaa' };
+      SS.Mods.start(mod, encounterId)
+        .then((encounter) => this.onPlay(encounter))
+        .catch((error) => { this.notice = { text: `Could not start the mod: ${error.message}`, color: '#f55' }; })
+        .finally(() => { this.loadingMod = false; });
     }
 
     get current() {
@@ -95,13 +139,16 @@
       }
 
       if (Input.pressed('cancel')) {
+        this.notice = null;
         this.back();
       } else if (Input.pressed('confirm')) {
         const item = items[screen.index];
         if (item.disabled) return;
         Audio.select();
+        this.notice = null;
         if (item.go) this.push(item.go);
         else if (item.run) item.run();
+        if (item.go === 'customs') SS.Mods.refresh().catch(() => { this.notice = { text: 'Could not read the mods folder.', color: '#f55' }; });
       }
     }
 
@@ -152,9 +199,10 @@
       const screen = this.current;
       const items = this.screens[screen.id]();
 
-      items.forEach((item, i) => {
-        const selected = i === screen.index;
-        const y = LIST_TOP + i * ROW_HEIGHT;
+      const top = items.length > MAX_ROWS ? Math.min(Math.max(0, screen.index - MAX_ROWS + 1), items.length - MAX_ROWS) : 0;
+      items.slice(top, top + MAX_ROWS).forEach((item, row) => {
+        const selected = top + row === screen.index;
+        const y = LIST_TOP + row * ROW_HEIGHT;
         let color = selected ? '#ff0' : '#fff';
         if (item.disabled) color = selected ? '#aa8' : '#777';
         this.text(ctx, item.label, CFG.WIDTH / 2, y, OPTION_SIZE, color);
@@ -167,7 +215,10 @@
         }
       });
 
-      this.text(ctx, '[Z] Confirm    [X] Back', CFG.WIDTH / 2, 448, 18, '#666');
+      const hovered = items[screen.index];
+      if (this.notice) this.text(ctx, this.notice.text, CFG.WIDTH / 2, 430, 16, this.notice.color);
+      else if (hovered && hovered.hint) this.text(ctx, hovered.hint, CFG.WIDTH / 2, 430, 16, hovered.broken ? '#f55' : '#aaa');
+      this.text(ctx, '[Z] Confirm    [X] Back', CFG.WIDTH / 2, 452, 16, '#666');
       if (screen.id === 'main') {
         ctx.textAlign = 'right';
         this.text(ctx, `${SS.formatGold(SS.Save.gold)} G`, CFG.WIDTH - 20, 20, 22, '#ff0');

@@ -50,6 +50,12 @@ Menu -> Shop. You start with an empty inventory and 0 G. Winning against Flowey 
 of a gold piece, so 18.9 G is 189). After Sans leaves you in the fight, the shop greets you with his
 "beautiful view" line every time. The inventory holds 8 items (`MAX_ITEMS` in `src/save.js`).
 
+## Mods (Customs)
+Play > Customs lists fights made by other people, read from the `mods` folder in the app's data folder
+(Play > Customs > Open mods folder). Desktop app only. See `MODDING.md`; `examples/mods/dummy` is a
+minimal mod to copy. With an edited save every mod opens `* But nobody came.` and cannot be won.
+Files: `electron/mods.js` (reads the folder safely), `src/mods.js` (loads a mod into the game).
+
 ## Menu
 Play (Officials, Customs), Options (Credits) and Exit. The title logo is `assets/Soulstale.svg`
 (a plain text title is shown until that file exists). Mods go in `mods/` (Customs is TBA for now).

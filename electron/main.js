@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('path');
 
 const { createSaveFile } = require('./savefile');
+const { createMods } = require('./mods');
 
 // Signs the save so the game can tell when someone edited it by hand (see savefile.js).
 const SAVE_SECRET = '4915441da6f5ffbf9905358d425905b51ddbaf1528195473';
@@ -29,6 +30,22 @@ ipcMain.on('save:write', (event, text) => {
   } catch (e) {
     console.error('Could not save:', e);
   }
+});
+
+// ---- mods (see mods.js and MODDING.md)
+
+let mods = null;
+const getMods = () => {
+  if (!mods) mods = createMods(path.join(app.getPath('userData'), 'mods'));
+  return mods;
+};
+
+ipcMain.handle('mods:list', () => getMods().list());
+ipcMain.handle('mods:read', (event, folder, file) => new Uint8Array(getMods().read(folder, file)));
+ipcMain.on('mods:openFolder', () => {
+  const { rootDir } = getMods();
+  require('fs').mkdirSync(rootDir, { recursive: true });
+  shell.openPath(rootDir);
 });
 
 ipcMain.on('app:quit', () => app.quit());

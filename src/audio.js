@@ -38,6 +38,7 @@
 
   function play(name) {
     const variants = templates[name];
+    if (!variants) return;
     const template = variants[Math.floor(Math.random() * variants.length)];
     const instance = template.cloneNode();
     instance.volume = SOUNDS[name].volume;
@@ -46,6 +47,7 @@
 
   // Background music: one looping track at a time (assets/music/<name>.webm).
   let musicTrack = null;
+  const customMusic = {}; // name -> url, added by mods
 
   function startTrack() {
     if (musicTrack) musicTrack.play().catch(() => { /* blocked until the first key press */ });
@@ -59,7 +61,7 @@
 
     playMusic(name, volume = 0.5) {
       this.stopMusic();
-      musicTrack = new Audio(`assets/music/${name}.webm`);
+      musicTrack = new Audio(customMusic[name] || `assets/music/${name}.webm`);
       musicTrack.loop = true;
       musicTrack.volume = volume;
       startTrack();
@@ -70,6 +72,21 @@
       musicTrack.pause();
       musicTrack = null;
     },
+
+    // Sound effects and music from mods: `name` is whatever the mod uses to play them later.
+    registerSound(name, url, volume = 0.7) {
+      const audio = new Audio(url);
+      audio.preload = 'auto';
+      templates[name] = [audio];
+      SOUNDS[name] = { files: [name], volume };
+    },
+
+    registerMusic(name, url) {
+      customMusic[name] = url;
+    },
+
+    // Plays any registered sound effect by name.
+    play: (name) => play(name),
 
     move: () => play('move'),
     select: () => play('select'),

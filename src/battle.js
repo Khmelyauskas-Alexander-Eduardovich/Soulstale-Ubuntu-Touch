@@ -656,6 +656,11 @@
       if (!Input.pressed('confirm')) return;
 
       Audio.select();
+      if (this.encounter.empty) {
+        // Nobody is here: every button gets the same answer.
+        this.startText(this.encounter.intro, () => this.enterMenu());
+        return;
+      }
       if (this.stage === 'trapped' && button.id !== 'item') {
         this.trappedAction(button.id);
         return;
@@ -683,7 +688,10 @@
     actEntries(enemy) {
       return enemy.currentActs().map((act) => ({
         label: act.name,
-        select: () => this.startText(act.text, () => this.afterPlayerAction()),
+        select: () => {
+          if (act.sound) Audio.play(act.sound);
+          this.startText(act.text, () => this.afterPlayerAction());
+        },
       }));
     }
 

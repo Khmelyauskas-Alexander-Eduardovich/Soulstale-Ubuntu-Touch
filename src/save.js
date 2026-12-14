@@ -6,7 +6,7 @@
 
   // Gold is kept in tenths of a gold piece, so prices like 18.9 G or 0.1 G never need floats.
   // Version 1 saves (v0.1.0) had no signature and are accepted once.
-  const DEFAULTS = () => ({ version: 2, gold: 0, inventory: [], sansDone: false, tampered: false });
+  const DEFAULTS = () => ({ version: 2, gold: 0, inventory: [], sansDone: false, tampered: false, found: [], introSeen: false, checkpoint: null });
 
   // The save is signed so the game notices hand edits. The Electron app does it in the main
   // process (electron/savefile.js: HMAC in a hidden file next to save.json). A plain browser uses
@@ -66,6 +66,11 @@
     }
     data.gold = Math.max(0, Math.round(Number(data.gold) || 0));
     data.inventory = Array.isArray(data.inventory) ? data.inventory.filter((id) => SS.Items.byId(id)) : [];
+    data.found = Array.isArray(data.found) ? data.found.filter((id) => typeof id === 'string') : [];
+    data.introSeen = data.introSeen === true;
+    const spot = data.checkpoint;
+    const validSpot = spot && typeof spot.room === 'string' && Number.isFinite(spot.x) && Number.isFinite(spot.y);
+    data.checkpoint = validSpot ? { room: spot.room, x: spot.x, y: spot.y, facing: String(spot.facing || 'down') } : null;
     data.version = 2;
     // Once caught, always caught: the mark is saved (and signed) like everything else.
     if (result.status === 'tampered') data.tampered = true;
@@ -115,11 +120,36 @@
       this.persist();
     },
 
+    // ---- things picked up in the overworld (by id), so they stay gone
+    hasFound(id) { return this.data.found.includes(id); },
+
+    markFound(id) {
+      if (!this.hasFound(id)) this.data.found.push(id);
+      this.persist();
+    },
+
     // ---- story flags
     get sansDone() { return this.data.sansDone; },
 
     // True when the save file was edited by hand: Sans closes his shop.
     get tampered() { return this.data.tampered; },
+
+    // Where the player comes back after a GAME OVER: the last place she saved ({ room, x, y, facing }),
+    // or null when she never did (the game then uses the start of the first room).
+    get checkpoint() { return this.data.checkpoint; },
+
+    setCheckpoint(spot) {
+      this.data.checkpoint = { room: spot.room, x: spot.x, y: spot.y, facing: spot.facing };
+      this.persist();
+    },
+
+    // The Chara intro plays only the first time the game is opened.
+    get introSeen() { return this.data.introSeen; },
+
+    markIntroSeen() {
+      this.data.introSeen = true;
+      this.persist();
+    },
 
     finishSans() {
       this.data.sansDone = true;

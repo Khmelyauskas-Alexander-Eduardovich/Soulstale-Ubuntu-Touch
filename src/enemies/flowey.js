@@ -319,39 +319,38 @@
     blip: (enemy) => SS.Audio.floweyBlip(enemy.mood),
     render: drawFlowey,
     idleMood: 'nice',
-    attackMood: 'evil',
+    attackMood: 'sassy',
     hurtMood: 'hurt',
 
-    intro: ['* Flowey blocks your path.'],
+    intro: ['* Flowey wants to play.'],
     flavor: [
       '* Flowey is smiling at you.',
       '* The petals sway without wind.',
       '* It smells like flowers.',
-      '* The air feels heavy.',
+      '* Flowey looks like he is having fun.',
     ],
 
     acts: [
       {
         name: 'Check',
-        text: ['* FLOWEY - ATK 1  DEF 0\n* A friendly face with ill intent.'],
+        text: ['* FLOWEY - ATK 1  DEF 0\n* Just a friendly spar between\n  old friends.'],
       },
       {
         name: 'Talk',
-        text: ['* You said hello.\n* Flowey just keeps smiling.'],
+        text: ['* You said hello.\n* Flowey winks.'],
       },
     ],
 
     mercy: {
-      spare: ['* You tried to spare Flowey.\n* He is not the forgiving type.'],
-      flee: ['* There is no way out.'],
+      spare: ['* You tried to spare Flowey.\n* He wants his "fight" first.'],
     },
 
     dialogue: [
-      { mood: 'wink', text: 'Hee hee hee!\nStay right\nwhere you are.' },
+      { mood: 'wink', text: 'Hee hee!\nKeep up,\nbuddy!' },
       { mood: 'nice', text: "Don't you just\nlove being\nfriends?" },
-      { mood: 'evil', text: 'Hold still...\nThis won\'t\nhurt a bit.' },
-      { mood: 'pissed', text: 'Why won\'t you\njust DIE?!' },
-      { mood: 'grin', text: 'Hee hee hee...\nYou can\'t win.' },
+      { mood: 'sassy', text: 'Come on,\nyou can do\nbetter!' },
+      { mood: 'wink', text: 'Ooh,\nthat was\nclose!' },
+      { mood: 'nice', text: "It's only a\nlittle spar,\nright?" },
     ],
 
     // Said when the save file was edited by hand: he laughs, then a ring with no gap closes in.
@@ -366,14 +365,14 @@
 
     attacks: [
       { create: () => spreadAttack() },
-      { create: () => ringAttack(), line: { mood: 'grin', text: 'Come closer,\nfriend...' } },
+      { create: () => ringAttack(), line: { mood: 'wink', text: 'Come closer,\nfriend!' } },
       { create: () => rainAttack(), line: { mood: 'nice', text: "It's raining\nfriendliness!" } },
       { create: () => sweepAttack() },
     ],
 
-    // First time a blow would kill him he buries himself, comes back at full health
-    // and taunts you. `phase2` then overrides his stats: more HP and DEF, faster
-    // and meaner attacks, creepier lines.
+    // First time a blow would kill him he buries himself, comes back at full health and the
+    // friendly act drops. `phase2` then overrides his stats: more HP and DEF, faster and meaner
+    // attacks, his old creepy voice, faces and laugh.
     revive: {
       lines: [
         { mood: 'grin', text: 'Ohh...\nDid you REALLY\nthink it would\nbe THAT easy??' },

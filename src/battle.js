@@ -13,6 +13,9 @@
   const HP_BAR_WIDTH = 100;
   const RISE_LAST_FRAME = 8;
   const RISE_FRAME_TIME = 0.1;
+  const FLEE_PAUSE = 0.4; // seconds the soul stands still with its new legs
+  const FLEE_TIME = 1.8; // seconds the soul runs before the fight ends
+  const GAME_OVER_TIME = 6; // seconds of GAME OVER before going back to the last save
   const REVIVE_RECOVER_TIME = 1.0;
   const REVIVE_UNDERGROUND_TIME = 0.6;
   const REVIVE_PAUSE_TIME = 0.7;
@@ -31,10 +34,12 @@
   }
 
   class Battle {
-    constructor(encounter, ctx, { onExit = null } = {}) {
+    // onExit: where to go when the fight ends (won or fled). onGameOver: where to go after dying.
+    constructor(encounter, ctx, { onExit = null, onGameOver = null } = {}) {
       this.encounter = encounter;
       this.ctx = ctx;
       this.onExit = onExit;
+      this.onGameOver = onGameOver;
       this.textBox = new SS.TextBox();
       this.soul = new SS.Soul();
       this.reset();
@@ -42,9 +47,10 @@
 
     // ------------------------------------------------------------------ setup
 
-    // Back to the title menu (or restart when there is no menu).
-    leave() {
-      if (this.onExit) this.onExit();
+    // The fight is over: `outcome` is 'won' or 'fled'. Goes back to where it started
+    // (or restarts when there is nowhere to go).
+    leave(outcome) {
+      if (this.onExit) this.onExit(outcome);
       else this.reset();
     }
 
@@ -183,29 +189,8 @@
     // Breaks long lines of box text at word boundaries so they never leave the box. Continuation
     // lines are indented by two spaces, like in the game.
     wrapPages(pages) {
-      const ctx = this.ctx;
-      ctx.font = `${CFG.FONT_SIZE}px ${CFG.FONT_FAMILY}`;
-      const maxWidth = CFG.MENU_BOX.w - 22 * 2 - CFG.BOX_BORDER * 2;
-
-      const wrapLine = (line) => {
-        const indent = line.startsWith('* ') || line.startsWith('  ') ? '  ' : '';
-        const words = line.trim().split(' ');
-        const lines = [];
-        let current = '';
-        for (const word of words) {
-          const attempt = current ? `${current} ${word}` : word;
-          if (current && ctx.measureText(attempt).width > maxWidth) {
-            lines.push(current);
-            current = indent + word;
-          } else {
-            current = attempt;
-          }
-        }
-        lines.push(line.startsWith('  ') ? `  ${current}` : current);
-        return lines;
-      };
-
-      return (Array.isArray(pages) ? pages : [pages]).map((page) => page.split('\n').flatMap(wrapLine).join('\n'));
+      this.ctx.font = `${CFG.FONT_SIZE}px ${CFG.FONT_FAMILY}`;
+      return SS.wrapPages(this.ctx, pages, CFG.MENU_BOX.w - 22 * 2 - CFG.BOX_BORDER * 2);
     }
 
     startText(pages, onDone) {
@@ -507,14 +492,8 @@
     // ----------------------------------------------------------------- update
 
     update(dt) {
-      if (Input.pressed('back')) {
-        if (this.stage === 'trapped') {
-          this.escWarning = 3; // there is no way out
-        } else if (this.onExit) {
-          this.onExit();
-          return;
-        }
-      }
+      // There is no leaving a fight with Esc. Only Sans, once he has left you here, makes a joke of it.
+      if (Input.pressed('back') && this.stage === 'trapped') this.escWarning = 3;
       if (this.escWarning > 0) this.escWarning -= dt;
 
       this.updateBox(dt);
@@ -538,8 +517,9 @@
         case 'attack': this.updateAttack(dt); break;
         case 'boxReturn': this.updateBoxReturn(); break;
         case 'defeat': this.updateDefeat(dt); break;
-        case 'won': if (Input.pressed('confirm')) this.leave(); break;
+        case 'won': if (Input.pressed('confirm')) this.leave('won'); break;
         case 'dead': this.updateDeath(dt); break;
+        case 'fleeing': this.updateFlee(dt); break;
         case 'leaving': this.updateLeaving(dt); break;
         default: break;
       }
@@ -711,8 +691,28 @@
         : { label: 'Spare', select: () => this.startText(sparing, () => this.afterPlayerAction()) };
       return [
         spare,
-        { label: 'Flee', select: () => this.startText(mercy.flee, () => this.afterPlayerAction()) },
+        mercy.canFlee === false
+          ? { label: 'Flee', select: () => this.startText(mercy.flee, () => this.afterPlayerAction()) }
+          : { label: 'Flee', select: () => this.startFlee() },
       ];
+    }
+
+    // The soul grows little legs and runs off to the left; then the fight is over.
+    startFlee() {
+      this.state = 'fleeing';
+      this.flee = { time: 0, x: this.soul.x, y: this.soul.y };
+      this.soul.visible = false;
+      Audio.escaped();
+      this.textBox.show(this.wrapPages(["* I'm outta here."]), { onChar: Audio.textBlip });
+    }
+
+    updateFlee(dt) {
+      const flee = this.flee;
+      flee.time += dt;
+      this.textBox.update(dt);
+      // It stands there for a moment, then starts running and speeds up.
+      if (flee.time > FLEE_PAUSE) flee.x -= (30 + (flee.time - FLEE_PAUSE) * 140) * dt;
+      if (flee.time >= FLEE_TIME) this.leave('fled');
     }
 
     useItem(index) {
@@ -1087,7 +1087,11 @@
         shard.y += shard.vy * dt;
       }
 
-      if (d.time >= 3.5 && Input.pressed('confirm')) this.reset();
+      // No retry: after a moment the game goes back to the last save.
+      if (d.time >= GAME_OVER_TIME) {
+        if (this.onGameOver) this.onGameOver();
+        else this.reset();
+      }
     }
 
     // ------------------------------------------------------------------- draw
@@ -1127,12 +1131,15 @@
 
       if (this.state === 'dead') {
         this.drawBrokenHeart();
+      } else if (this.state === 'fleeing') {
+        const legs = Assets.get(`soul/flee_${Math.floor(this.flee.time / 0.08) % 2}`);
+        ctx.drawImage(legs, Math.round(this.flee.x - legs.width / 2), Math.round(this.flee.y - 8));
       } else {
         this.soul.draw(ctx);
       }
       ctx.restore();
 
-      if (this.state === 'won') this.drawText('Press Z to return to the menu', 190, 440, '#888', 20);
+      if (this.state === 'won') this.drawText('Press Z to continue', 230, 440, '#888', 20);
       if (this.escWarning > 0) this.drawEscWarning();
     }
 
@@ -1305,7 +1312,7 @@
         this.drawTarget();
       } else if (this.state === 'strike' && this.target) {
         this.drawTarget();
-      } else if (['text', 'menu', 'won'].includes(this.state)) {
+      } else if (['text', 'menu', 'won', 'fleeing'].includes(this.state)) {
         this.textBox.visibleLines().forEach((line, i) => {
           this.drawText(line, textX, textY + i * CFG.LINE_HEIGHT);
         });
@@ -1385,7 +1392,6 @@
         ctx.textAlign = 'center';
         this.drawText('GAME OVER', 320 - 0, 170, '#fff', 64);
         this.drawText('Stay determined...', 320, 270, '#fff', 26);
-        if (this.death.time >= 3.5) this.drawText('Press Z to try again', 320, 340, '#888', 20);
         ctx.textAlign = 'left';
       }
     }

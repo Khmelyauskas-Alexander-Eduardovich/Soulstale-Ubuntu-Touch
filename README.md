@@ -1,6 +1,6 @@
-# Soulstale - Battle Simulator
+# Soulstale
 
-Undertale AU battle simulator. Fights: Flowey (friendliness pellets) and Sans (bones, Gaster Blasters, blue soul, KR).
+An Undertale AU fan game set after the Pacifist ending: explore the surface, talk to old friends and fight Flowey and Sans (bones, Gaster Blasters, blue soul, KR).
 
 Sans' speech bubbles use `assets/fonts/PCS-Font.ttf` when he is relaxed (falls back to a Comic Sans style font if the file is missing) and DTM-Mono when he is serious.
 
@@ -45,7 +45,7 @@ Deleting the whole save is fine: that is just a fresh start. Saves from v0.1.0 a
 The key lives inside the app, so this stops casual editing, not someone reading the source code.
 
 ## Sans' shop
-Menu -> Shop. You start with an empty inventory and 0 G. Winning against Flowey pays 50 G
+Sans' stand is in the trail room (the ice cream cart): talk to it or to Sans. You start with an empty inventory and 0 G. Winning against Flowey pays 50 G
 (`reward` in `src/enemies/flowey.js`). Items and jokes live in `src/items.js` (prices are in tenths
 of a gold piece, so 18.9 G is 189). After Sans leaves you in the fight, the shop greets you with his
 "beautiful view" line every time. The inventory holds 8 items (`MAX_ITEMS` in `src/save.js`).
@@ -56,8 +56,21 @@ Play > Customs lists fights made by other people, read from the `mods` folder in
 minimal mod to copy. With an edited save every mod opens `* But nobody came.` and cannot be won.
 Files: `electron/mods.js` (reads the folder safely), `src/mods.js` (loads a mod into the game).
 
+## Overworld
+Play opens the overworld (`src/overworld.js`): Frisk walks around a room, reads signs, picks up gold and
+talks to Flowey (say goodbye, or choose Battle to start the fight; Esc in the fight brings her back). Rooms are plain data in
+`src/rooms.js`: a background, the rectangles Frisk can walk on, and the things in the room. Gold found
+is remembered by the save. A room can set `music` (the cliff plays `reunited.webm`). Talking uses
+`src/dialogue.js`: lines with an optional face, and choices after the last line. The first time the game
+opens, `src/intro.js` plays Chara's scene, then the screen turns white and the menu appears.
+Rooms can be tile maps (`tiles` + `decor` in `src/rooms.js`, built from `assets/ow/tileset.png`, the
+Surface tileset) or a single background image, and `exits` link them. The trail room has Sans' stand
+(the shop) and a save point that sets `Save.checkpoint`.
+In a fight Esc does nothing: Mercy > Flee makes the soul grow legs and run, and dying (GAME OVER)
+returns to the last save (`Save.checkpoint`, the start of the first room until she saves at a save point).
+
 ## Menu
-Play (Officials, Customs), Options (Credits) and Exit. The title logo is `assets/Soulstale.svg`
+Play, Customs, Options (Credits) and Exit. The title logo is `assets/Soulstale.svg`
 (a plain text title is shown until that file exists). Mods go in `mods/` (Customs is TBA for now).
 
 ## Structure

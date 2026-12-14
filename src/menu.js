@@ -28,29 +28,20 @@
   const clip = (text, max = 24) => (text.length > max ? `${text.slice(0, max - 1)}...` : text);
 
   class Menu {
-    constructor({ onPlay, onShop }) {
+    constructor({ onPlay, onExplore }) {
       this.onPlay = onPlay;
-      this.onShop = onShop;
+      this.onExplore = onExplore;
       this.stack = [{ id: 'main', index: 0 }];
       this.openedMod = null;
       this.loadingMod = false;
       this.notice = null; // { text, color } shown at the bottom
       this.screens = {
         main: () => [
-          { label: 'Play', go: 'play' },
-          { label: 'Shop', run: () => this.onShop() },
+          { label: 'Play', run: () => this.onExplore() },
+          { label: 'Customs', go: 'customs' },
           { label: 'Options', go: 'options' },
           { label: 'Exit', run: () => this.exitGame() },
         ],
-        play: () => [
-          { label: 'Officials', go: 'officials' },
-          { label: 'Customs', go: 'customs' },
-        ],
-        // Everything made by us.
-        officials: () => Object.values(SS.Encounters).map((encounter) => ({
-          label: encounter.label,
-          run: () => this.onPlay(encounter),
-        })),
         // Mods made by other people, from the mods folder of the desktop app (see MODDING.md).
         customs: () => this.customEntries(),
         modEncounters: () => this.modEncounterEntries(),

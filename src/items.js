@@ -84,6 +84,25 @@
     text: ['...', "your save doesn't\nlook right to\nme...", 'dirty hacker.'],
   };
 
+  // What he says when you walk up to his stand in the overworld, before the choices
+  // (Shop / Battle / Say goodbye). Lines for the dialogue box: { text, face, voice }.
+  const say = (face, text) => ({ text, face, voice: 'sans' });
+  const hellos = [
+    [say('sans', 'heya, kid.'), say('sans_chuckle', "nice day, huh?\nperfect for doing nothing.")],
+    [say('sans_wink', "sup. got a minute?"), say('sans', "i've got a stand,\nand a lot of free time.")],
+    [say('sans', 'hey.'), say('sans_chuckle', "you look like someone\nwho could use a snack.")],
+    [say('sans_blink', '...oh. hi.'), say('sans', "sorry. resting my eyes.\nbone tired, you know?")],
+  ];
+  // After the fight he left you behind in, he remembers.
+  const helloAfter = [
+    [say('sans_chuckle', 'heya.'), say('sans', "no hard feelings about\nthe trapped thing, right?")],
+  ];
+  const battleIntro = [
+    say('sans', 'oh? you wanna fight?'),
+    say('sans_noeyes', "alright.\nbut you're gonna have\na bad time."),
+  ];
+  const goodbyeWalk = [say('sans_wink', 'see ya, kid.\ni will be right here.')];
+
   const goodbye = line('wink', 'see ya.\ni will be\nright here.\nlazy as\nalways.');
 
   SS.Items = {
@@ -94,6 +113,10 @@
     afterSans,
     tampered,
     goodbye,
+    hellos,
+    helloAfter,
+    battleIntro,
+    goodbyeWalk,
     byId: (id) => LIST.find((item) => item.id === id) || null,
   };
 })(window.SS = window.SS || {});

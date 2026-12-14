@@ -42,6 +42,9 @@ const SLAM_DELAY = 1.8; // how long he stares at a hacker before the stand close
       this.leaveTimer = 0;
       this.talkBag = SS.createBag(SS.Enemies.sans.dialogue);
 
+      // Sans' theme, except for a hacker: he has nothing to play for them.
+      if (!Save.tampered) Audio.playMusic('sans');
+
       if (Save.tampered) {
         // Somebody edited the save: no shopping, he just closes the stand.
         this.state = 'closed';

@@ -82,5 +82,29 @@
     }
   }
 
+  // Breaks every line of every page so it fits `maxWidth` pixels in the current font of `ctx`.
+  // Lines that start with "* " (or two spaces) keep a hanging indent.
+  SS.wrapPages = function wrapPages(ctx, pages, maxWidth) {
+    const wrapLine = (line) => {
+      const indent = line.startsWith('* ') || line.startsWith('  ') ? '  ' : '';
+      const words = line.trim().split(' ');
+      const lines = [];
+      let current = '';
+      for (const word of words) {
+        const attempt = current ? `${current} ${word}` : word;
+        if (current && ctx.measureText(attempt).width > maxWidth) {
+          lines.push(current);
+          current = indent + word;
+        } else {
+          current = attempt;
+        }
+      }
+      lines.push(line.startsWith('  ') ? `  ${current}` : current);
+      return lines;
+    };
+
+    return (Array.isArray(pages) ? pages : [pages]).map((page) => page.split('\n').flatMap(wrapLine).join('\n'));
+  };
+
   SS.TextBox = TextBox;
 })(window.SS = window.SS || {});

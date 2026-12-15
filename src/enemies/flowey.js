@@ -74,7 +74,9 @@
   }
 
   // A ring of pellets closes in around the soul. Escape through the gap.
-  function ringAttack({ count = 16, closeSpeed = 55, rings = 3, interval = 2.4, damage = 3 } = {}) {
+  // With `sealed` the ring has no gap, the box is tiny and one touch kills: the punishment for
+  // editing the save file (see `tamper` in the data below).
+  function ringAttack({ count = 16, closeSpeed = 55, rings = 3, interval = 2.4, damage = 3, sealed = false } = {}) {
     const START_RADIUS = 110;
     let timer = 0.6;
     let spawned = 0;
@@ -92,7 +94,7 @@
       const gapAngle = baseAngle + SS.rand(-0.6, 0.6);
       const step = (Math.PI * 2) / count;
 
-      for (let i = 2; i < count - 1; i++) { // pellets 0, 1 and count-1 are the gap
+      for (let i = sealed ? 0 : 2; i < (sealed ? count : count - 1); i++) { // pellets 0, 1 and count-1 are the gap
         const angle = gapAngle + step * i;
         api.spawn(new Pellet({
           x: cx + Math.cos(angle) * START_RADIUS,
@@ -110,7 +112,7 @@
     }
 
     return {
-      box: SS.bulletBox(150, 150),
+      box: sealed ? SS.bulletBox(100, 100) : SS.bulletBox(150, 150),
       duration: 0.6 + (rings - 1) * interval + START_RADIUS / closeSpeed + 0.6,
       update(dt, api) {
         timer -= dt;
@@ -274,6 +276,24 @@
     };
   }
 
+  // ------------------------------------------------------------- sprite
+
+  function drawFlowey(ctx, e, x) {
+    let img;
+    if (e.riseFrame !== null) {
+      img = Assets.get(`rise/${e.riseFrame}`);
+    } else {
+      const frames = Assets.FLOWEY_FACES[e.mood] || 1;
+      // Mouth flaps while talking; while laughing the face alternates quickly.
+      const laughFrame = Math.floor(e.animTime / 0.09) % 2;
+      const frame = (e.laughing ? laughFrame : (e.talking ? 1 : 0)) && frames > 1 ? 1 : 0;
+      img = Assets.get(`flowey/${e.mood}_${frame}`);
+    }
+    const w = img.width * SS.CFG.ENEMY_SCALE;
+    const h = img.height * SS.CFG.ENEMY_SCALE;
+    ctx.drawImage(img, Math.round(x - w / 2), Math.round(e.pos.y - h), w, h);
+  }
+
   // ---------------------------------------------------------------- data
 
   // Attacks are picked at random (never the same one twice in a row). An attack may carry its
@@ -285,55 +305,74 @@
     label: 'Flowey',
     maxHp: 60,
     def: 0,
-    // Bottom-center anchor of the sprite, and the point pellets are fired from.
+    id: 'flowey',
+    // Bottom-center anchor of the sprite (default position) and sprite height once scaled.
     pos: { x: 320, y: 215 },
-    origin: { x: 320, y: 175 },
+    height: 88,
+    // Where pellets are fired from, relative to `pos`.
+    origin: { x: 0, y: -40 },
+    // Speech bubble: which side of the enemy it opens on, and its offset.
+    bubble: { side: 'right', dx: 72, dy: 4 },
+    dodgeDistance: 34,
+    // The player has 99 HP (LV 20): his pellets hit 5x harder than the numbers in the attacks.
+    damageScale: 5,
+    blip: (enemy) => SS.Audio.floweyBlip(enemy.mood),
+    render: drawFlowey,
     idleMood: 'nice',
-    attackMood: 'evil',
+    attackMood: 'sassy',
     hurtMood: 'hurt',
 
-    intro: ['* Flowey blocks your path.'],
+    intro: ['* Flowey wants to play.'],
     flavor: [
       '* Flowey is smiling at you.',
       '* The petals sway without wind.',
       '* It smells like flowers.',
-      '* The air feels heavy.',
+      '* Flowey looks like he is having fun.',
     ],
 
     acts: [
       {
         name: 'Check',
-        text: ['* FLOWEY - ATK 1  DEF 0\n* A friendly face with ill intent.'],
+        text: ['* FLOWEY - ATK 1  DEF 0\n* Just a friendly spar between\n  old friends.'],
       },
       {
         name: 'Talk',
-        text: ['* You said hello.\n* Flowey just keeps smiling.'],
+        text: ['* You said hello.\n* Flowey winks.'],
       },
     ],
 
     mercy: {
-      spare: ['* You tried to spare Flowey.\n* He is not the forgiving type.'],
-      flee: ['* There is no way out.'],
+      spare: ['* You tried to spare Flowey.\n* He wants his "fight" first.'],
     },
 
     dialogue: [
-      { mood: 'wink', text: 'Hee hee hee!\nStay right\nwhere you are.' },
+      { mood: 'wink', text: 'Hee hee!\nKeep up,\nbuddy!' },
       { mood: 'nice', text: "Don't you just\nlove being\nfriends?" },
-      { mood: 'evil', text: 'Hold still...\nThis won\'t\nhurt a bit.' },
-      { mood: 'pissed', text: 'Why won\'t you\njust DIE?!' },
-      { mood: 'grin', text: 'Hee hee hee...\nYou can\'t win.' },
+      { mood: 'sassy', text: 'Come on,\nyou can do\nbetter!' },
+      { mood: 'wink', text: 'Ooh,\nthat was\nclose!' },
+      { mood: 'nice', text: "It's only a\nlittle spar,\nright?" },
     ],
+
+    // Said when the save file was edited by hand: he laughs, then a ring with no gap closes in.
+    tamper: {
+      lines: [
+        { mood: 'grin', text: 'Hee hee hee...' },
+        { mood: 'evil', text: 'Did you really\nthink I wouldn\'t\nnotice you\nmessing with\nthe SAVE file?' },
+        { mood: 'evil', text: 'You were\nmistaken.' },
+      ],
+      entry: { create: () => ringAttack({ count: 40, closeSpeed: 55, rings: 2, interval: 1.6, damage: 99, sealed: true }) },
+    },
 
     attacks: [
       { create: () => spreadAttack() },
-      { create: () => ringAttack(), line: { mood: 'grin', text: 'Come closer,\nfriend...' } },
+      { create: () => ringAttack(), line: { mood: 'wink', text: 'Come closer,\nfriend!' } },
       { create: () => rainAttack(), line: { mood: 'nice', text: "It's raining\nfriendliness!" } },
       { create: () => sweepAttack() },
     ],
 
-    // First time a blow would kill him he buries himself, comes back at full health
-    // and taunts you. `phase2` then overrides his stats: more HP and DEF, faster
-    // and meaner attacks, creepier lines.
+    // First time a blow would kill him he buries himself, comes back at full health and the
+    // friendly act drops. `phase2` then overrides his stats: more HP and DEF, faster and meaner
+    // attacks, his old creepy voice, faces and laugh.
     revive: {
       lines: [
         { mood: 'grin', text: 'Ohh...\nDid you REALLY\nthink it would\nbe THAT easy??' },
@@ -392,6 +431,7 @@
       ],
     },
 
-    winText: ['* YOU WON!\n* You earned 0 EXP and 0 G.'],
+    reward: 50, // gold for winning
+    winText: ['* YOU WON!\n* You earned 0 EXP and {gold} G.'],
   };
 })(window.SS = window.SS || {});

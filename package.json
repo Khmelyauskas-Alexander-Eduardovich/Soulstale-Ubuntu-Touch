@@ -1,0 +1,53 @@
+{
+  "name": "soulstale",
+  "version": "0.3.0",
+  "description": "Soulstale - an Undertale AU fan game by swinit",
+  "author": "swinit",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "npm run icons && electron-builder",
+    "dist:win": "npm run icons && electron-builder --win",
+    "icons": "node scripts/make-icon.js"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0",
+    "sharp": "^0.33.0"
+  },
+  "build": {
+    "appId": "com.swinit.soulstale",
+    "productName": "Soulstale",
+    "files": [
+      "index.html",
+      "src/**/*",
+      "assets/**/*",
+      "electron/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Game",
+      "maintainer": "swinit"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.games"
+    },
+    "icon": "build/icon.png"
+  }
+}

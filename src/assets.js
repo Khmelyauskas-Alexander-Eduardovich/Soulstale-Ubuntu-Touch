@@ -21,6 +21,19 @@
     for (let i = 0; i <= 9; i++) files.push(`damage/${i}`);
     for (let i = 0; i <= 5; i++) files.push(`strike/${i}`);
     for (let i = 0; i <= 8; i++) files.push(`rise/${i}`);
+    for (let i = 0; i <= 6; i++) files.push(`sans/face_${i}`);
+    for (let i = 0; i <= 5; i++) files.push(`blaster/${i}`);
+    for (let i = 1; i <= 3; i++) files.push(`sans/torso_${i}`);
+    for (let i = 0; i <= 5; i++) files.push(`sans/handup_${i}`, `sans/rightstrike_${i}`);
+    for (let i = 0; i <= 4; i++) files.push(`sans/handdown_${i}`);
+    // Overworld: Frisk walking (4 frames up/down, 2 sideways), Flowey, the sign and the cliff room.
+    for (let i = 0; i <= 3; i++) files.push(`ow/frisk_d_${i}`, `ow/frisk_u_${i}`);
+    for (let i = 0; i <= 1; i++) files.push(`ow/frisk_l_${i}`, `ow/frisk_r_${i}`, `ow/flowey_${i}`);
+    files.push('ow/sign', 'ow/cliff', 'ow/chara', 'ow/chara_weird');
+    // The trail room: the Surface tileset, its backdrop, lamp posts, Sans' stand and a save point.
+    files.push('face/sans', 'face/sans_blink', 'face/sans_chuckle', 'face/sans_noeyes', 'face/sans_wink'); // dialogue portraits
+    files.push('ow/tileset', 'ow/clouds', 'ow/skyline', 'ow/lamp', 'ow/stand', 'ow/sans_d_0', 'ow/savepoint_0', 'ow/savepoint_1');
+    files.push('sans/legs', 'sans/torso', 'bones/cap_top', 'bones/cap_bottom', 'soul/heart_blue', 'soul/flee_0', 'soul/flee_1');
     for (const [face, frames] of Object.entries(FLOWEY_FACES)) {
       for (let i = 0; i < frames; i++) files.push(`flowey/${face}_${i}`);
     }

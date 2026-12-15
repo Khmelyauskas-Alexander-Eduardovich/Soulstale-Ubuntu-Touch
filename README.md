@@ -25,3 +25,7 @@ Play (Officials, Customs), Options (Credits) and Exit. The title logo is `assets
 - `assets/` - sprites copied from the sprite archive
 
 Font: DTM-Mono (`assets/fonts/DTM-Mono.otf`).
+
+# Post-scriptum (by Knyaz')
+
+HERE WILL BE UT ADAPT SOON, STAY TUNED!
